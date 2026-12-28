@@ -1,0 +1,431 @@
+// Run with: node --test tests/graph.test.mjs
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {performance} from "node:perf_hooks";
+import {test} from "node:test";
+import vm from "node:vm";
+
+const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const block = page.match(/<script id="core"[^>]*>([\s\S]*?)<\/script>/)[1];
+vm.runInThisContext(block);
+const core = globalThis.ArrakeenCore;
+const FORCES = core.DEFAULT_FORCES;
+
+// ---------- synthetic data ----------
+
+function randomFrom(seed) {  // mulberry32
+  return () => {
+    seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+const WORDS = ["orders", "invoice export", "docs", "flaky login test", "search index", "release notes",
+               "a long session name about moving the checkout into one page", "결제 오류 조사", "ci", "load test plan"];
+
+function synthetic(count, {linked = false, agents = 0, seed = 1} = {}) {
+  const random = randomFrom(seed * 1000 + count), pick = n => Math.floor(random() * n);
+  const statuses = ["working", "waiting", "idle", "idle", "ended", "ended"];
+  const sessions = Array.from({length: count}, (_, i) => ({
+    id: `s${i}`, name: `${WORDS[pick(WORDS.length)]} ${i}`, status: statuses[pick(statuses.length)],
+    contextTokens: pick(900000), outputTokens60m: pick(200000)}));
+  const messages = !linked ? [] : Array.from({length: count * 3}, (_, i) => {
+    const from = pick(count);  // most sessions write to a few partners, some to anyone
+    return {id: `m${i}`, from: `s${from}`, to: `s${random() < 0.7 ? Math.floor(from / 5) : pick(count)}`};
+  });
+  const subagents = Array.from({length: agents}, (_, i) =>
+    ({id: `a${i}`, sessionId: `s${pick(count)}`, name: `Look at part ${i}`, status: ["running", "done"][pick(2)]}));
+  return {sessions, messages, subagents};
+}
+
+const measure = text => {  // about the widths of a 12 px bold sans-serif font
+  let width = 0;
+  for (const letter of text) width += letter > "\u1100" ? 12 : 7;
+  return width;
+};
+
+function settled(data, {seed = 1, forces = FORCES, api = core} = {}) {
+  const graph = api.createGraph(seed);
+  api.syncGraph(graph, data);
+  api.heatAll(graph, 1);
+  const steps = api.settleGraph(graph, forces);
+  api.stepFades(graph, true);
+  return {graph, steps};
+}
+
+// ---------- the audit: it computes everything again and does not trust the placement ----------
+
+const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+const touches = (label, node) => Math.hypot(Math.max(label.left, Math.min(node.x, label.right)) - node.x,
+  Math.max(label.top, Math.min(node.y, label.bottom)) - node.y) < node.r;
+
+function auditScene(scene, width, height) {
+  const labels = [...scene.labels.values()];
+  let overlaps = 0;
+  labels.forEach((label, i) => {
+    overlaps += labels.slice(0, i).filter(other => !apart(label, other)).length;
+    overlaps += scene.nodes.filter(node => touches(label, node)).length;
+    assert.ok(label.left >= 0 && label.top >= 0 && label.right <= width && label.bottom <= height, "label outside");
+    assert.ok(label.right - label.left >= measure(label.name), "label narrower than its text");
+  });
+  return overlaps;
+}
+
+const LEGIBLE = 0.5;  // a default view below this zoom would hide a layout that sprawls
+function audit(graph, width, height, api = core) {
+  const fit = api.fitView([...graph.nodes.values()], width, height);
+  const view = fit.k >= LEGIBLE ? fit : {x: width / 2, y: height / 2, k: LEGIBLE};
+  const scene = api.graphScene(graph, view, width, height, measure);
+  const atEdge = scene.nodes.filter(node => Math.min(node.x, node.y, width - node.x, height - node.y) < 24).length;
+  let collisions = 0;
+  scene.nodes.forEach((a, i) => {
+    for (const b of scene.nodes.slice(0, i)) collisions += Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r;
+  });
+  const sessions = new Set(graph.sessions.map(node => node.key));
+  return {atEdge, overlaps: auditScene(scene, width, height), collisions, zoom: fit.k,
+          hidden: scene.hidden.filter(key => sessions.has(key)).length};
+}
+
+const SIZES = [[750, 600], [1100, 700]];
+const KINDS = [["plain", {}], ["links", {linked: true}], ["subagents", {agents: 2}], ["links and subagents", {linked: true, agents: 2}]];
+const SEEDS = [1, 2, 3, 4];
+
+for (const count of [5, 35, 100]) {
+  test(`${count} sessions: nothing at the edges, no overlapping labels`, () => {
+    for (const [kind, options] of KINDS) {
+      for (const [width, height] of SIZES) {
+        const total = {atEdge: 0, overlaps: 0, collisions: 0}, hidden = [], zooms = [], times = [];
+        for (const seed of SEEDS) {
+          const data = synthetic(count, {...options, agents: (options.agents ?? 0) * count, seed});
+          const from = performance.now();
+          const {graph, steps} = settled(data, {seed});
+          times.push(performance.now() - from);
+          const result = audit(graph, width, height);
+          for (const key of Object.keys(total)) total[key] += result[key];
+          hidden.push(result.hidden);
+          zooms.push(result.zoom);
+          assert.ok(steps < 300, `${steps} steps`);
+        }
+        console.log(`${count} ${kind}, ${width}x${height}: at edge ${total.atEdge}, overlaps ${total.overlaps}, `
+          + `node collisions ${total.collisions}, hidden names ${hidden}, zoom ${zooms.map(z => z.toFixed(2))}, `
+          + `slowest layout ${Math.round(Math.max(...times))} ms`);
+        assert.deepEqual(total, {atEdge: 0, overlaps: 0, collisions: 0});
+        assert.ok(Math.min(...zooms) >= LEGIBLE);
+        if (count <= 35) assert.deepEqual(hidden, SEEDS.map(() => 0));
+      }
+    }
+  });
+}
+
+test("35 sessions keep all names, for many more seeds", () => {
+  for (let seed = 10; seed < 40; seed++) {
+    const {graph} = settled(synthetic(35, {linked: seed % 2 === 0, agents: seed % 3 * 35, seed}), {seed});
+    assert.deepEqual({...audit(graph, 750, 600), zoom: 0}, {atEdge: 0, overlaps: 0, collisions: 0, zoom: 0, hidden: 0}, `seed ${seed}`);
+  }
+});
+
+test("without the repulsion cutoff the audit fails", () => {
+  const cutoff = "const near = 1 - distance / forces.distance;", grid = "Math.max(forces.distance, ROOM_X";
+  assert.ok(block.includes(cutoff) && block.includes(grid));
+  const endless = vm.runInNewContext(block.replace(cutoff, "const near = Math.sqrt(40 / (distance + 40));").replace(grid, "Math.max(1e6, ROOM_X")
+    + "\nglobalThis.ArrakeenCore");
+  for (const count of [35, 100]) {
+    const {graph} = settled(synthetic(count), {api: endless});
+    const result = audit(graph, 750, 600, endless);
+    console.log(`${count} without cutoff: at edge or outside ${result.atEdge}, zoom ${result.zoom.toFixed(2)}`);
+    if (count === 100) assert.ok(result.atEdge > 0, "the audit did not notice the missing cutoff");
+  }
+});
+
+test("repulsion ends at the cutoff with zero force and zero slope", () => {
+  const {distance} = FORCES;
+  assert.equal(distance, 250);
+  assert.equal(core.repulsion(distance, FORCES), 0);
+  assert.equal(core.repulsion(distance * 3, FORCES), 0);
+  assert.ok(core.repulsion(0, FORCES) > core.repulsion(100, FORCES) && core.repulsion(100, FORCES) > 0);
+  const slope = h => (core.repulsion(distance, FORCES) - core.repulsion(distance - h, FORCES)) / h;
+  assert.ok(Math.abs(slope(1)) < 1e-3 && Math.abs(slope(0.01)) < 1e-5);
+  assert.ok(Math.abs(slope(0.01)) < Math.abs(slope(1)) / 50, "the slope goes to zero");
+});
+
+const places = graph => new Map(graph.sessions.map(node => [node.key, [node.x, node.y]]));
+const moves = (before, graph) => graph.sessions.filter(node => before.has(node.key))
+  .map(node => Math.hypot(node.x - before.get(node.key)[0], node.y - before.get(node.key)[1])).sort((a, b) => a - b);
+
+test("nodes in the same place part without NaN, always in the same way", () => {
+  const run = () => {
+    const {graph} = settled(synthetic(20, {linked: true, agents: 20}));
+    for (const node of graph.sessions) node.x = node.y = 0;
+    core.heatAll(graph, 1);
+    core.settleGraph(graph, FORCES);
+    return graph;
+  };
+  const graph = run();
+  assert.ok([...graph.nodes.values()].every(node => Number.isFinite(node.x) && Number.isFinite(node.y)));
+  assert.ok(graph.sessions.every((a, i) => graph.sessions.slice(0, i).every(b => Math.hypot(a.x - b.x, a.y - b.y) > a.r + b.r)));
+  assert.deepEqual(places(run()), places(graph));
+});
+
+test("the same data gives the same layout in any order; another seed gives another one", () => {
+  const data = synthetic(35, {linked: true, agents: 70});
+  const mixed = Object.fromEntries(Object.entries(data).map(([key, items]) => [key, [...items].reverse()]));
+  const {graph} = settled(data);
+  assert.deepEqual(places(settled(mixed).graph), places(graph));
+  assert.deepEqual([...settled(mixed).graph.agents].map(a => a.slot), graph.agents.map(a => a.slot));
+  assert.notDeepEqual(places(settled(data, {seed: 2}).graph), places(graph));
+  assert.doesNotMatch(block.slice(block.indexOf("session graph: forces"), block.indexOf("----- demo")), /Math\.random|document|window/);
+});
+
+test("a new session hardly moves the others", () => {
+  let worst = 0, steps = 0;
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const data = synthetic(35, {linked: seed % 2 === 0, agents: 35, seed}), {graph} = settled(data, {seed});
+    const before = places(graph);
+    data.sessions.push({id: "new", name: "a new one", status: "working", contextTokens: 1000, outputTokens60m: 0});
+    if (seed % 2 === 0) data.messages.push({from: "new", to: "s3"});
+    assert.equal(core.syncGraph(graph, data), true);
+    assert.deepEqual(moves(before, graph).at(-1), 0, "others jump at once");
+    steps = Math.max(steps, core.settleGraph(graph, FORCES));
+    const moved = moves(before, graph);
+    assert.ok(moved[17] < 2, `median ${moved[17]}`);
+    worst = Math.max(worst, moved.at(-1));
+    const added = graph.nodes.get("new");
+    const others = graph.sessions.filter(node => node !== added);
+    assert.ok(Math.hypot(added.x, added.y) <= Math.max(...others.map(node => Math.hypot(node.x, node.y))) + 60, "not near the center");
+    const result = audit(graph, 750, 600);
+    assert.deepEqual([result.atEdge, result.overlaps, result.collisions], [0, 0, 0]);
+  }
+  console.log(`one more session: the others move at most ${worst.toFixed(1)} px, rest after ${steps} steps`);
+  assert.ok(worst < 25);
+});
+
+test("other sizes, statuses, messages and subagents leave the layout cold", () => {
+  const data = synthetic(35, {linked: true, agents: 35}), {graph} = settled(data), before = places(graph);
+  for (const session of data.sessions) Object.assign(session, {status: "waiting", contextTokens: 900000});
+  data.messages.push({from: "s1", to: "s30"}, {from: "s30", to: "s1"});
+  data.subagents.push({id: "late", sessionId: "s1", name: "late", status: "running"});
+  core.syncGraph(graph, data);
+  assert.equal(core.isWarm(graph), false);
+  assert.deepEqual(places(graph), before);
+  const {atEdge, overlaps, collisions} = audit(graph, 750, 600);
+  assert.deepEqual([atEdge, overlaps, collisions], [0, 0, 0]);
+});
+
+test("a missing session fades, then goes; one that returns stays where it was", () => {
+  const data = synthetic(5, {agents: 5}), {graph} = settled(data), node = graph.nodes.get("s0"), {x} = node;
+  const less = {...data, sessions: data.sessions.slice(1)};
+  core.syncGraph(graph, less);
+  core.stepFades(graph);
+  assert.ok(node.fade > 0 && node.fade < 1 && core.isFading(graph) && !core.isWarm(graph));
+  core.syncGraph(graph, data);
+  core.stepFades(graph);
+  assert.equal(graph.nodes.get("s0"), node);
+  assert.equal(node.x, x);
+  core.syncGraph(graph, less);
+  for (let i = 0; i < 25; i++) core.stepFades(graph);
+  assert.ok(!graph.nodes.has("s0") && !core.isFading(graph));
+});
+
+test("a dropped node stays until it is released", () => {
+  const {graph} = settled(synthetic(35)), node = graph.nodes.get("s3");
+  core.dragNode(graph, node, 400, 300);
+  core.dropNode(node);
+  core.heatAll(graph, 1);
+  core.settleGraph(graph, FORCES);
+  assert.deepEqual([node.x, node.y], [400, 300]);
+  core.releaseNode(graph, node);
+  core.settleGraph(graph, FORCES);
+  assert.ok(Math.hypot(node.x, node.y) < 480);
+  const agent = settled(synthetic(5, {agents: 5})).graph;
+  const [small] = agent.agents, parent = agent.nodes.get(small.session);
+  core.dragNode(agent, small, parent.x + 90, parent.y);
+  core.dropNode(small);
+  core.dragNode(agent, parent, 10, 20);
+  assert.deepEqual([small.x, small.y], [100, 20]);
+});
+
+test("every position of the sliders gives a finite layout that comes to rest", () => {
+  const extremes = Object.entries(core.FORCES).flatMap(([key, {min, max}]) => [min, max].map(value => ({...FORCES, [key]: value})));
+  const all = pick => Object.fromEntries(Object.entries(core.FORCES).map(([key, force]) => [key, force[pick]]));
+  for (const forces of [...extremes, all("min"), all("max")]) {
+    const {graph, steps} = settled(synthetic(35, {linked: true, agents: 35}), {forces});
+    assert.ok(steps < 300);
+    assert.ok(graph.sessions.every(node => Math.hypot(node.x, node.y) < 3000), JSON.stringify(forces));
+  }
+  assert.deepEqual(core.parseForces("{broken"), FORCES);
+  assert.deepEqual(core.parseForces('{"repulsion":1e9,"center":"x"}'), {...FORCES, repulsion: 20});
+});
+
+test("sizes grow slowly and have a limit", () => {
+  const steps = [0, 1, 5, 50, 1000].map(n => core.nodeRadius(n, n * 1e5, n * 1e5));
+  steps.forEach((r, i) => assert.ok(r >= 11 && r < 20 && (!i || r > steps[i - 1])));
+  assert.equal(core.nodeRadius(0, null, null), 11);
+});
+
+test("links count per direction and leave out unknown sessions", () => {
+  const sessions = [{id: "a"}, {id: "b"}];
+  const messages = [["a", "b"], ["a", "b"], ["b", "a"], ["a", "a"], [null, "a"], ["x", "a"]].map(([from, to]) => ({from, to}));
+  assert.deepEqual(core.graphLinks(sessions, messages).map(l => [l.from, l.to, l.count]), [["a", "b", 2], ["b", "a", 1]]);
+  const there = core.linkCurve({x: 0, y: 0, r: 5}, {x: 100, y: 0, r: 5}), back = core.linkCurve({x: 100, y: 0, r: 5}, {x: 0, y: 0, r: 5});
+  assert.ok(there.at(0.5).y * back.at(0.5).y < 0, "both directions can be seen");
+});
+
+test("labels hold still when asked again, and while nodes move a little", () => {
+  const {graph} = settled(synthetic(100, {linked: true, agents: 200})), memory = new Map();
+  const view = core.fitView([...graph.nodes.values()], 750, 600);
+  const scene = (v = view, focus = {}) => core.graphScene(graph, v, 750, 600, measure, focus, memory);
+  const first = scene(), summary = s => [...s.labels].map(([key, l]) => [key, l.name, l.place]).sort();
+  assert.deepEqual(summary(scene()), summary(first));
+  let changes = 0;
+  for (let i = 0; i < 60; i++) {  // tremble by up to half a pixel
+    const before = new Set(scene().labels.keys());
+    for (const node of graph.sessions) { node.x += Math.sin(i * 7 + node.r * 100) / 2; node.y += Math.cos(i * 5 + node.r * 90) / 2; }
+    const after = scene();
+    assert.equal(auditScene(after, 750, 600), 0);
+    changes += [...after.labels.keys()].filter(key => !before.has(key)).length;
+  }
+  console.log(`names that came back in 60 trembling frames: ${changes}`);
+  assert.ok(changes <= 30);
+});
+
+test("hover and selection reveal hidden names; a look leaves the others in place", () => {
+  const {graph} = settled(synthetic(100, {linked: true, agents: 200})), memory = new Map();
+  const view = core.fitView([...graph.nodes.values()], 750, 600);
+  const scene = focus => core.graphScene(graph, view, 750, 600, measure, focus, memory);
+  const before = scene({}), hidden = before.hidden.filter(key => graph.sessions.some(node => node.key === key));
+  const gaps = [];
+  assert.ok(hidden.length > 0);
+  for (const key of hidden) {
+    for (const focus of [{hovered: key}, {hovered: key, selected: key === "s1" ? "s2" : "s1"}]) {
+      const now = scene(focus);
+      assert.ok(now.labels.has(key), key);
+      const label = now.labels.get(key), node = now.nodes.find(node => node.key === key);
+      gaps.push(Math.hypot(Math.max(label.left - node.x, node.x - label.right, 0),
+        Math.max(label.top - node.y, node.y - label.bottom, 0)) - node.r);
+      assert.equal(auditScene(now, 750, 600), 0);
+    }
+  }
+  gaps.sort((a, b) => a - b);  // a name that lands far away gets a line to its node
+  console.log(`revealed names: ${Math.round(gaps[gaps.length >> 1])} px from the node in the median, ${Math.round(gaps.at(-1))} at most`);
+  assert.ok(gaps[gaps.length >> 1] < 60 && gaps.at(-1) < 200);
+  assert.deepEqual([...scene({}).labels.keys()].sort(), [...before.labels.keys()].sort());
+  const close = core.zoomAt(view, 375, 300, 3.5 / view.k), zoomed = core.graphScene(graph, close, 750, 600, measure);
+  assert.ok(zoomed.labels.size > 0);
+  assert.deepEqual(zoomed.hidden.filter(key => graph.sessions.some(node => node.key === key)), []);
+});
+
+test("where only one name fits, the waiting session has it, also when the other was there first", () => {
+  const node = (key, y, rank) => ({key, x: 10, y, r: 8, reach: 8, name: "name " + key, word: null, rank});
+  const memory = new Map(), place = nodes => [...core.placeLabels(nodes, 72, 48, measure, memory).labels.keys()];
+  assert.deepEqual(place([node("a", 20, 5)]), ["a"]);
+  assert.deepEqual(place([node("a", 20, 5), node("b", 28, 2)]), ["b"]);
+});
+
+test("zoom keeps the point under the cursor; fit and reveal", () => {
+  const view = {x: 40, y: 30, k: 0.8}, next = core.zoomAt(view, 200, 100, 1.5);
+  const a = core.toWorld(view, 200, 100), b = core.toWorld(next, 200, 100);
+  assert.ok(Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9);
+  assert.equal(core.zoomAt(view, 0, 0, 1e9).k, 4);
+  const node = {x: 1000, y: 0, r: 10};
+  const shown = core.revealView(view, node, 750, 600);
+  assert.equal(shown.k, view.k);
+  assert.ok(node.x * shown.k + shown.x <= 690 && node.y * shown.k + shown.y >= 60);
+  assert.equal(core.revealView(shown, node, 750, 600), shown);
+  for (const nodes of [[], [node], [node, {...node, x: -1000}]]) {
+    const fit = core.fitView(nodes, 250, 150);
+    assert.ok(Object.values(fit).every(Number.isFinite));
+    for (const n of nodes) assert.ok(n.x * fit.k + fit.x > 24 && n.x * fit.k + fit.x < 226);
+  }
+});
+
+test("hit test finds the closest node, also a little beside it", () => {
+  const nodes = [{key: "a", x: 0, y: 0, r: 15}, {key: "b", x: 40, y: 0, r: 6}];
+  assert.equal(core.hitNode(nodes, 3, 3, 1).key, "a");
+  assert.equal(core.hitNode(nodes, 32, 0, 1).key, "b");
+  assert.equal(core.hitNode(nodes, 0, 30, 1), null);
+});
+
+test("100 sessions with 200 subagents stay cheap", () => {
+  const {graph} = settled(synthetic(100, {linked: true, agents: 200}));
+  core.heatAll(graph, 1);
+  let from = performance.now();
+  for (let i = 0; i < 100; i++) core.stepGraph(graph, FORCES);
+  const step = (performance.now() - from) / 100, memory = new Map();
+  const view = core.fitView([...graph.nodes.values()], 750, 600);
+  from = performance.now();
+  for (let i = 0; i < 20; i++) core.graphScene(graph, view, 750, 600, measure, {}, memory);
+  const scene = (performance.now() - from) / 20;
+  console.log(`one step ${step.toFixed(2)} ms, labels ${scene.toFixed(2)} ms`);
+  assert.ok(step < 8 && scene < 30);  // far above the usual values, for slow machines
+});
+
+test("the graph in words", () => {
+  assert.match(core.graphSummary(core.demoSnapshot(Date.now())), /^10 sessions: .*waiting.*7 subagents.*Most messages: /);
+  assert.match(core.graphSummary({sessions: [], subagents: [], messages: []}), /No sessions/);
+});
+
+test("zooming in brings back hidden and shortened names, close to their nodes", () => {
+  const {graph} = settled(synthetic(100, {linked: true, agents: 200})), memory = new Map();
+  let view = core.fitView([...graph.nodes.values()], 750, 600);
+  const scene = memory => core.graphScene(graph, view, 750, 600, measure, {}, memory);
+  const before = scene(memory), ids = new Set(graph.sessions.map(node => node.key));
+  while (view.k < 3) {
+    view = core.zoomAt(view, 375, 300, 1.1);
+    assert.equal(auditScene(scene(memory), 750, 600), 0);
+  }
+  const after = scene(memory), wide = 170;
+  assert.deepEqual(after.hidden.filter(key => ids.has(key)), []);
+  let checked = 0;
+  for (const node of after.nodes) {  // those with a lot of room must have their long name beside or below them
+    if (!ids.has(node.key) || node.x < 260 || node.x > 490 || node.y < 100 || node.y > 500) continue;
+    const label = after.labels.get(node.key), gap = Math.max(label.left - node.x, node.x - label.right, label.top - node.y, node.y - label.bottom);
+    assert.ok(gap < node.r + 10, `${label.name} is ${gap - node.r} px away`);
+    assert.ok(measure(node.name) > wide || label.name === node.name, `${label.name} is still short`);
+    checked++;
+  }
+  assert.ok(checked > 0 && before.hidden.some(key => ids.has(key)));
+});
+
+test("a small tremble does not make a name flicker where it only just fits", () => {
+  const memory = new Map(), node = (key, x, y, rank) => ({key, x, y, r: 8, reach: 8, name: "name " + key, word: null, rank});
+  let changes = 0, last = null;
+  for (let i = 0; i < 60; i++) {
+    const {labels} = core.placeLabels([node("a", 40, 20, 2), node("b", 40, 46 + (i % 2) * 0.8, 5)], 80, 66, measure, memory);
+    const now = [...labels].map(([key, l]) => key + l.name + l.place).join();
+    if (last !== null && now !== last) changes++;
+    last = now;
+  }
+  assert.ok(changes <= 1, `${changes} changes`);
+});
+
+test("large fans of subagents keep clear of other sessions", () => {
+  let overlap = 0;
+  for (const seed of SEEDS) {
+    const data = synthetic(100, {linked: true, agents: 200, seed});
+    data.subagents.forEach((agent, i) => { if (i % 3 === 0) agent.sessionId = `s${i % 2}`; });
+    const nodes = [...settled(data, {seed}).graph.nodes.values()];
+    nodes.forEach((a, i) => nodes.slice(0, i).forEach(b => {
+      overlap = Math.max(overlap, a.r + b.r - Math.hypot(a.x - b.x, a.y - b.y));
+    }));
+  }
+  console.log(`fans of more than 30: deepest overlap ${Math.max(0, overlap).toFixed(1)} px`);
+  assert.ok(overlap < 2);
+});
+
+test("a visible node near the border does not move the view", () => {
+  const view = {x: 0, y: 0, k: 1};
+  assert.equal(core.revealView(view, {x: 30, y: 575, r: 12}, 750, 600), view);
+  assert.notEqual(core.revealView(view, {x: 10, y: 300, r: 12}, 750, 600), view);
+});
+
+test("hostile and right-to-left names", () => {
+  assert.equal(core.lineName(" a\n\t b "), "a b");
+  assert.equal(core.lineName("  "), core.DASH);
+  assert.equal(core.lineName(null), core.DASH);
+  assert.equal(core.lineName("x" + "\u0301".repeat(500)).length, 3);
+  assert.equal(core.shortenRight("abcdefghij", 47, measure), "abcde\u2026");
+  assert.ok(core.shortenRight("\u05d0".repeat(30), 100, measure).endsWith("\u2026\u200f"), "the dots belong to the left end");
+  assert.ok(measure(core.shortenRight("\u{1f600}".repeat(300), 100, measure)) <= 100);
+});

@@ -130,10 +130,16 @@
   .folder { font-size: 12px; color: var(--soft); white-space: nowrap; overflow: hidden; unicode-bidi: isolate; }
   .empty { padding: 14px 16px; color: var(--soft); max-width: 46ch; display: grid; gap: 10px; justify-items: start; }
 
-  /* canvas: wind ripples until the graph moves in */
+  /* graph: quiet wind ripples behind the canvas */
   #graph { position: relative; overflow: hidden; }
-  #ripples { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--sand-3); stroke-width: 1.5; }
-  #graph header { position: relative; }
+  #ripples { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--sand-2); stroke-width: 1.5; opacity: .6; }
+  #graph header { position: relative; justify-content: flex-start; }
+  #graph h2 { white-space: nowrap; }
+  #graph-note { flex: 1; font-size: 12.5px; }
+  #graph-area { position: relative; flex: 1; min-height: 0; }
+  #graph-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #graph-canvas.over { cursor: pointer; }
+  #graph-canvas.moving { cursor: grabbing; }
   .later { padding: 4px 16px; color: var(--soft); max-width: 44ch; position: relative; }
 
   /* details */
@@ -172,6 +178,11 @@
   dialog form { margin-top: 18px; }
   .keys { display: grid; grid-template-columns: auto 1fr; gap: 7px 16px; align-items: baseline; }
   kbd { font: inherit; font-weight: 600; border: 1px solid var(--soft); border-bottom-width: 2px; border-radius: 4px; padding: 0 7px; background: var(--sand-2); }
+  #settings { margin-right: 20px; }  /* beside the graph, to see what the forces do */
+  #settings::backdrop { background: rgb(46 38 24 / .12); }
+  .slider { display: grid; grid-template-columns: 1fr 64px; margin-bottom: 6px; }
+  .slider output { text-align: end; }
+  .slider input { grid-column: 1 / -1; width: 100%; margin: 2px 0; accent-color: var(--shade); }
   .plain { display: grid; gap: 4px; overflow-wrap: anywhere; }
 
   @media (max-width: 1240px) {
@@ -186,7 +197,9 @@
     .edge { display: none; }
     .panel { max-height: 70vh; }
     #sessions .scroll { min-height: 160px; }
-    #graph, #timeline { min-height: 120px; }
+    #timeline { min-height: 120px; }
+    #graph { height: 60vh; min-height: 260px; }
+    #graph-canvas { touch-action: pan-y; }
   }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 </style>
@@ -197,7 +210,7 @@
   <dl id="machine" aria-label="This machine"></dl>
   <div id="actions">
     <span id="chip"></span>
-    <button class="button" id="open-notices" type="button" hidden></button>
+    <button class="button" id="open-warnings" type="button" hidden></button>
     <span id="notify-slot"></span><!-- place for the notification button -->
     <button class="button" id="open-help" type="button">Help</button>
     <button class="button" id="open-settings" type="button">Settings</button>
@@ -226,8 +239,11 @@
     <div class="edge edge-list" role="separator" tabindex="0" data-size="list" aria-orientation="vertical" aria-controls="sessions" aria-label="Width of the session list"></div>
     <section class="panel" id="graph" aria-label="Session graph">
       <svg id="ripples" aria-hidden="true" viewBox="0 0 900 600" preserveAspectRatio="xMidYMax slice"></svg>
-      <header><h2>Session graph</h2><button class="button" id="motion" type="button"></button></header>
-      <p class="later">Not built yet. This space will show running sessions, their subagents and who writes to whom.</p>
+      <header><h2>Session graph</h2><span class="soft one-line" id="graph-note"></span>
+        <button class="button" id="fit" type="button" title="Show all sessions">Fit</button>
+        <button class="button" id="motion" type="button"></button></header>
+      <div id="graph-area"><canvas id="graph-canvas" role="img" aria-label="Session graph" aria-describedby="graph-summary"></canvas></div>
+      <p class="sr" id="graph-summary"></p>
     </section>
     <div class="edge edge-details" role="separator" tabindex="0" data-size="details" aria-orientation="vertical" aria-controls="details" aria-label="Width of the details"></div>
     <section class="panel" id="details" aria-label="Session details">
@@ -271,6 +287,8 @@
   <dl class="keys" id="keys"></dl>
   <h3>Panels</h3>
   <p>Drag a divider, or focus it with Tab and press the arrow keys. Hold Shift for larger steps. Double-click a divider to reset it.</p>
+  <h3>Session graph</h3>
+  <p>Click a session to select it. Drag the background to move the view and turn the wheel to zoom. A session that you drag stays where you drop it; double-click it to let it go.</p>
   <h3>Reading only</h3>
   <p>This page shows sessions. It cannot change or stop them.</p>
   <form method="dialog"><button class="button">Close</button></form>
@@ -279,13 +297,16 @@
   <h2 id="settings-title">Settings</h2>
   <p><label><input type="checkbox" id="pause-motion"> Pause motion</label></p>
   <p class="soft" id="reduced-note" hidden>Your system asks for reduced motion, so nothing moves.</p>
+  <h3>Forces in the session graph</h3>
+  <div id="forces"></div>
+  <button class="button" id="default-forces" type="button">Defaults</button>
   <h3>Panels</h3>
   <button class="button" id="reset-sizes" type="button">Reset panel sizes</button>
   <h3>Machine</h3>
   <ul class="plain" id="machine-more"></ul>
   <h3>Claude Code versions in use</h3>
   <p id="versions"></p>
-  <h3>Notices about the data</h3>
+  <h3>Warnings about the data</h3>
   <ul class="plain" id="warnings"></ul>
   <form method="dialog"><button class="button">Close</button></form>
 </dialog>
@@ -555,6 +576,615 @@ globalThis.ArrakeenCore = (() => {
     return distances.length ? [...distances].sort((a, b) => a - b)[distances.length >> 1] : 0;
   }
 
+  // ----- session graph: forces -----
+  // World units are pixels at zoom 1, with the origin in the center of the layout.
+
+  const FORCES = {  // the sliders in the settings
+    repulsion: {label: "Repulsion strength", min: 0, max: 20, step: 0.5, normal: 6, unit: ""},
+    distance: {label: "Repulsion distance", min: 100, max: 400, step: 10, normal: 250, unit: " px"},
+    linkLength: {label: "Link length", min: 60, max: 300, step: 10, normal: 130, unit: " px"},
+    linkStrength: {label: "Link strength", min: 0, max: 1, step: 0.05, normal: 0.3, unit: ""},
+    center: {label: "Center pull", min: 0, max: 1, step: 0.05, normal: 0.3, unit: ""},
+  };
+  const DEFAULT_FORCES = Object.fromEntries(Object.entries(FORCES).map(([key, force]) => [key, force.normal]));
+
+  /** Saved forces, with defaults for everything missing or unusable. */
+  function parseForces(text) {
+    let saved = null;
+    try { saved = JSON.parse(text); } catch { /* use the defaults */ }
+    return Object.fromEntries(Object.entries(FORCES).map(([key, {min, max, normal}]) =>
+      [key, Number.isFinite(saved?.[key]) ? clamp(saved[key], min, max) : normal]));
+  }
+
+  /** Reaches zero at the cutoff with zero slope, so nodes pass the border without a jerk. */
+  function repulsion(distance, forces) {
+    const near = 1 - distance / forces.distance;
+    return near > 0 ? forces.repulsion * near * near : 0;
+  }
+
+  const COLD = 0.01;        // a node with less heat rests
+  const COOLING = 0.98;     // per step; from 1 to rest in about 230 steps
+  const FRICTION = 0.6;
+  const PUSH = 200;         // keeps room for the nodes and their labels
+  const ROOM_X = 120, ROOM_Y = 32;
+  const FLAT = 1.5;         // panels are wide, so the pull to the center is stronger vertically
+  const FADE_STEP = 1 / 20;
+  const AGENT_RADIUS = 6;
+  const FIRST_RING = 33, RING = 14, FAN = 4 * Math.PI / 3;
+
+  /** The same number from 0 to 1 for the same text. */
+  function hash(text) {
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+    h = Math.imul(h ^ h >>> 15, 2246822507);
+    return ((h ^ h >>> 13) >>> 0) / 4294967296;
+  }
+
+  /** From 11 to below 20: grows with connections, context and output, ever more slowly. */
+  function nodeRadius(links, contextTokens, outputTokens) {
+    const score = 0.35 * Math.log2(1 + links) + 0.3 * Math.log2(1 + (contextTokens ?? 0) / 40000)
+      + 0.3 * Math.log2(1 + (outputTokens ?? 0) / 20000);
+    return 11 + 9 * score / (score + 1.5);
+  }
+
+  /** Subagents sit in a fan over their session, from the top outwards; the space below is for the label. */
+  function agentPlace(slot) {
+    for (let radius = FIRST_RING; ; radius += RING) {
+      const step = 14.5 / radius, places = Math.floor(FAN / step);
+      if (slot < places) {
+        const angle = -Math.PI / 2 + (slot % 2 ? 1 : -1) * Math.ceil(slot / 2) * step;
+        return {dx: radius * Math.cos(angle), dy: radius * Math.sin(angle), reach: radius + AGENT_RADIUS};
+      }
+      slot -= places;
+    }
+  }
+
+  // Two sessions keep a rounded box free around each other: wide for the names, high for fan and label.
+  const rounded = (x, y) => Math.sqrt(Math.sqrt(x * x * x * x + y * y * y * y));
+  const roomX = (a, b) => Math.max(ROOM_X, a.reach + b.reach + 24);
+  const roomY = (a, b) => Math.max(a.reach + b.r, b.reach + a.r) + ROOM_Y;
+  const crowding = (a, b, x = a.x, y = a.y) => rounded((b.x - x) / roomX(a, b), (b.y - y) / roomY(a, b));
+
+  // ----- session graph: data -----
+
+  /** Messages between two known sessions, counted per direction. */
+  function graphLinks(sessions, messages) {
+    const ids = new Set(sessions.map(session => session.id)), links = new Map();
+    for (const {from, to} of messages) {
+      if (from === to || !ids.has(from) || !ids.has(to)) continue;
+      const key = JSON.stringify([from, to]);
+      const link = links.get(key);
+      if (link) link.count++;
+      else links.set(key, {key, from, to, count: 1});
+    }
+    return [...links.values()].sort((a, b) => a.key < b.key ? -1 : 1);
+  }
+
+  const createGraph = (seed = 1) => ({seed, nodes: new Map(), sessions: [], agents: [], links: [], springs: []});
+  const byKey = (a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+  const isFixed = node => node.pinned || node.held;
+
+  /**
+   * Take over a snapshot. Nodes that exist keep their place and stay cold; new ones get an empty spot
+   * near their partners or the center and warm only what is close. Missing ones start to fade.
+   */
+  function syncGraph(graph, {sessions, subagents, messages}) {
+    const {nodes} = graph, first = !graph.sessions.length;
+    const wanted = new Set(), added = [], partners = new Map(sessions.map(session => [session.id, new Set()]));
+    graph.links = graphLinks(sessions, messages);
+    for (const {from, to} of graph.links) { partners.get(from).add(to); partners.get(to).add(from); }
+    const pairs = new Set();
+    graph.springs = graph.links.filter(({from, to}) => {  // one spring per pair
+      const pair = JSON.stringify([from, to].sort());
+      return !pairs.has(pair) && pairs.add(pair);
+    });
+
+    const take = (key, fields) => {
+      wanted.add(key);
+      let node = nodes.get(key);
+      if (!node) {
+        node = {key, x: 0, y: 0, vx: 0, vy: 0, heat: 0, fade: 0, reach: 0, pinned: false, held: false};
+        nodes.set(key, node);
+        added.push(node);
+      }
+      return Object.assign(node, fields, {leaving: false});
+    };
+    for (const s of sessions) {
+      const degree = partners.get(s.id).size;
+      take(s.id, {session: s.id, agent: null, name: s.name, status: s.status, degree, fan: 0,
+                  r: nodeRadius(degree, s.contextTokens, s.outputTokens60m)});
+    }
+    for (const a of subagents) {
+      if (!partners.has(a.sessionId)) continue;
+      const key = agentKey(a);
+      take(key, {session: a.sessionId, agent: a.id, name: a.name, status: a.status, r: AGENT_RADIUS});
+    }
+    for (const node of nodes.values()) if (!wanted.has(node.key)) node.leaving = true;
+    const present = [...nodes.values()].filter(node => !node.leaving).sort(byKey);
+    const fresh = new Set(added);
+    graph.sessions = present.filter(node => node.agent === null);
+    graph.agents = present.filter(node => node.agent !== null);
+
+    // While the first layout is made, the fans are filled first: they decide how much room is needed.
+    if (first) placeAgents(graph, fresh);
+    const placed = graph.sessions.filter(node => !fresh.has(node));
+    const waiting = graph.sessions.filter(node => fresh.has(node));
+    while (waiting.length) {
+      const near = node => placed.filter(other => partners.get(node.key).has(other.key));
+      let best = 0;
+      waiting.forEach((node, i) => {  // partners of placed nodes first, then the best connected
+        const a = Number(near(node).length > 0) - Number(near(waiting[best]).length > 0);
+        if (a > 0 || (a === 0 && node.degree > waiting[best].degree)) best = i;
+      });
+      const [node] = waiting.splice(best, 1), group = near(node);
+      const mean = axis => group.reduce((sum, other) => sum + other[axis], 0) / (group.length || 1);
+      node.reach = Math.max(node.r, node.reach);
+      Object.assign(node, findSpot(node, placed, mean("x"), mean("y"), 2 * Math.PI * hash(graph.seed + node.key)));
+      node.heat = first ? 1 : 0.4;
+      if (!first) warmAround(graph, node, 0.06, 170);
+      placed.push(node);
+    }
+    if (!first) placeAgents(graph, fresh);
+    moveAgents(graph);
+    return added.length > 0;
+  }
+
+  /** The free place closest to x, y. */
+  function findSpot(node, others, x, y, phase) {
+    let spot = {x, y}, widest = -1;
+    for (let i = 0; i < 6000; i++) {
+      const angle = phase + i * 2.399963, away = 9 * Math.sqrt(i);  // golden angle: an even spiral
+      const at = {x: x + 1.25 * away * Math.cos(angle), y: y + away * Math.sin(angle)};
+      let room = Infinity;
+      for (const other of others) {
+        room = Math.min(room, crowding(node, other, at.x, at.y));
+        if (room <= widest) break;
+      }
+      if (room > widest) { spot = at; widest = room; }
+      if (room >= 1) break;
+    }
+    return spot;
+  }
+
+  /** New subagents take the first place in the fan that is free, also of other sessions if possible. */
+  function placeAgents(graph, fresh) {
+    const parents = new Map(graph.sessions.map(node => [node.key, node])), used = new Map();
+    for (const agent of graph.agents) {
+      if (!used.has(agent.session)) used.set(agent.session, new Set());
+      if (!fresh.has(agent)) used.get(agent.session).add(agent.slot);
+    }
+    for (const agent of graph.agents) {
+      const taken = used.get(agent.session), parent = parents.get(agent.session);
+      if (fresh.has(agent)) {
+        const free = [];
+        for (let slot = 0; free.length < 24; slot++) if (!taken.has(slot)) free.push(slot);
+        const clear = slot => {
+          const place = agentPlace(slot), x = parent.x + place.dx, y = parent.y + place.dy;
+          return [...graph.nodes.values()].every(other => other.leaving || other.session === parent.key
+            || Math.hypot(other.x - x, other.y - y) > other.r + AGENT_RADIUS + 3);
+        };
+        agent.slot = (fresh.has(parent) ? undefined : free.find(clear)) ?? free[0];
+        agent.dx = agentPlace(agent.slot).dx;
+        agent.dy = agentPlace(agent.slot).dy;
+        taken.add(agent.slot);
+      }
+    }
+    for (const node of graph.sessions) node.reach = node.r;
+    for (const agent of graph.agents) {
+      const parent = parents.get(agent.session);
+      parent.fan++;
+      parent.reach = Math.max(parent.reach, agentPlace(agent.slot).reach);
+    }
+  }
+
+  function moveAgents(graph) {
+    for (const agent of graph.nodes.values()) {
+      const parent = agent.agent !== null && graph.nodes.get(agent.session);
+      if (!parent) continue;
+      agent.x = parent.x + agent.dx;
+      agent.y = parent.y + agent.dy;
+    }
+  }
+
+  // ----- session graph: motion -----
+
+  /** Let the sessions near `node`, and its direct partners, give way a little. */
+  function warmAround(graph, node, heat, distance) {
+    const partners = new Set(graph.links.filter(link => link.from === node.key || link.to === node.key)
+      .flatMap(link => [link.from, link.to]));
+    for (const other of graph.sessions) {
+      if (other === node || Math.hypot(other.x - node.x, other.y - node.y) > distance && !partners.has(other.key)) continue;
+      other.heat = Math.max(other.heat, heat);
+    }
+  }
+
+  function heatAll(graph, heat) {
+    for (const node of graph.sessions) node.heat = Math.max(node.heat, heat);
+  }
+
+  const isWarm = graph => graph.sessions.some(node => node.heat > 0 && !isFixed(node));
+  const isFading = graph => [...graph.nodes.values()].some(node => node.leaving || node.fade < 1);
+
+  /** Appearing and disappearing. `now` ends it at once, for when nothing may move. */
+  function stepFades(graph, now = false) {
+    for (const node of graph.nodes.values()) {
+      node.fade = now ? Number(!node.leaving) : clamp(node.fade + (node.leaving ? -FADE_STEP : FADE_STEP), 0, 1);
+      if (node.leaving && node.fade <= 0) graph.nodes.delete(node.key);
+    }
+  }
+
+  /** Calls visit(a, b) once for every pair of nodes that may be closer than `size`. */
+  function eachNear(nodes, size, visit) {
+    const cells = new Map(), column = node => Math.floor(node.x / size), line = node => Math.floor(node.y / size);
+    const name = (x, y) => x * 65536 + y;
+    for (const node of nodes) {
+      const x = column(node), y = line(node);
+      for (let i = x - 1; i <= x + 1; i++) {
+        for (let j = y - 1; j <= y + 1; j++) for (const other of cells.get(name(i, j)) ?? []) visit(other, node);
+      }
+      const own = cells.get(name(x, y));
+      if (own) own.push(node);
+      else cells.set(name(x, y), [node]);
+    }
+  }
+
+  /** One step of the simulation. Only warm nodes move. */
+  function stepGraph(graph, forces) {
+    const {sessions, nodes} = graph;
+    let reach = 0;
+    for (const node of sessions) {
+      node.fx = -node.x * forces.center * 0.1;
+      node.fy = -node.y * forces.center * 0.1 * FLAT;
+      reach = Math.max(reach, node.reach);
+    }
+    const push = (a, b, fx, fy) => { a.fx -= fx; a.fy -= fy; b.fx += fx; b.fy += fy; };
+    eachNear(sessions, Math.max(forces.distance, ROOM_X, 2 * reach + ROOM_Y), (a, b) => {
+      if (!a.heat && !b.heat) return;
+      let dx = b.x - a.x, dy = b.y - a.y, distance = Math.hypot(dx, dy);
+      if (distance < 0.01) {  // in the same place: part in a direction that depends only on the pair
+        const angle = 2 * Math.PI * hash(a.key + b.key);
+        dx = Math.cos(angle); dy = Math.sin(angle); distance = 1;
+      }
+      const force = repulsion(distance, forces) / distance;
+      if (force) push(a, b, dx * force, dy * force);
+      const w = roomX(a, b), h = roomY(a, b), near = rounded(dx / w, dy / h);
+      if (near < 1) {
+        const gx = (dx / w) ** 3 / w, gy = (dy / h) ** 3 / h, scale = PUSH * (1 - near + 3 * Math.max(0, 0.85 - near)) / Math.hypot(gx, gy);  // harder before they touch
+        push(a, b, gx * scale, gy * scale);
+      }
+    });
+    for (const link of graph.springs) {
+      const a = nodes.get(link.from), b = nodes.get(link.to);
+      const dx = b.x - a.x, dy = b.y - a.y, distance = Math.hypot(dx, dy) || 1;
+      const pull = 0.3 * forces.linkStrength * (distance - forces.linkLength) / distance / Math.min(a.degree, b.degree);
+      push(a, b, -dx * pull, -dy * pull);
+    }
+    for (const node of sessions) {
+      if (!node.heat) continue;
+      if (isFixed(node)) {
+        node.vx = node.vy = 0;
+      } else {
+        node.vx = (node.vx + node.fx * node.heat * 0.5) * FRICTION;
+        node.vy = (node.vy + node.fy * node.heat * 0.5) * FRICTION;
+        const speed = Math.hypot(node.vx, node.vy), most = 25 * node.heat;
+        if (speed > most) { node.vx *= most / speed; node.vy *= most / speed; }
+        node.x += node.vx;
+        node.y += node.vy;
+      }
+      node.heat *= COOLING;
+      if (node.heat < COLD) node.heat = node.vx = node.vy = 0;
+    }
+    moveAgents(graph);
+  }
+
+  /** Run to rest. Returns the number of steps. */
+  function settleGraph(graph, forces) {
+    let steps = 0;
+    for (; steps < 1000 && isWarm(graph); steps++) stepGraph(graph, forces);
+    return steps;
+  }
+
+  /** Put a node somewhere by hand. A subagent moves relative to its session. */
+  function dragNode(graph, node, x, y) {
+    node.held = true;
+    if (node.agent === null) {
+      node.x = x;
+      node.y = y;
+      warmAround(graph, node, 0.15, 150);
+    } else {
+      const parent = graph.nodes.get(node.session);
+      node.dx = x - parent.x;
+      node.dy = y - parent.y;
+    }
+    moveAgents(graph);
+  }
+
+  function dropNode(node) {
+    node.held = false;
+    node.pinned = true;
+  }
+
+  function releaseNode(graph, node) {
+    if (!node.pinned) return;
+    node.pinned = false;
+    if (node.agent === null) {
+      node.heat = 0.6;
+      warmAround(graph, node, 0.06, 170);
+    } else {
+      const {dx, dy} = agentPlace(node.slot);
+      Object.assign(node, {dx, dy});
+      moveAgents(graph);
+    }
+  }
+
+  // ----- session graph: view -----
+  // view: {x, y, k}. On screen: world * k + x (or y).
+
+  const MIN_ZOOM = 0.05, MAX_ZOOM = 4;
+  const toWorld = (view, x, y) => ({x: (x - view.x) / view.k, y: (y - view.y) / view.k});
+
+  /** Zoom while the point under the cursor stays there. */
+  function zoomAt(view, x, y, factor) {
+    const k = clamp(view.k * factor, MIN_ZOOM, MAX_ZOOM), point = toWorld(view, x, y);
+    return {x: x - point.x * k, y: y - point.y * k, k};
+  }
+
+  /** Everything in view, with room at the border for names. */
+  function fitView(nodes, width, height) {
+    let left = 0, right = 0, top = 0, bottom = 0;
+    nodes.forEach((node, i) => {
+      if (!i) { left = right = node.x; top = bottom = node.y; }
+      left = Math.min(left, node.x - node.r); right = Math.max(right, node.x + node.r);
+      top = Math.min(top, node.y - node.r); bottom = Math.max(bottom, node.y + node.r);
+    });
+    const padX = Math.min(48, width / 6), above = Math.min(30, height / 8), below = Math.min(44, height / 6);
+    const k = clamp(Math.min((width - 2 * padX) / (right - left || 1), (height - above - below) / (bottom - top || 1)),
+                    MIN_ZOOM, 1.2);
+    return {x: width / 2 - k * (left + right) / 2, y: (height + above - below) / 2 - k * (top + bottom) / 2, k};
+  }
+
+  /** The smallest move of the view that shows the node. The same view when it is visible, also near the border. */
+  function revealView(view, node, width, height, margin = 60) {
+    const x = node.x * view.k + view.x, y = node.y * view.k + view.y, r = Math.min(24, width / 3, height / 3);
+    if (x >= r && x <= width - r && y >= r && y <= height - r) return view;
+    const shift = (at, size) => {
+      const edge = Math.min(margin, size / 3);
+      return clamp(at, edge, size - edge) - at;
+    };
+    const dx = shift(x, width), dy = shift(y, height);
+    return dx || dy ? {x: view.x + dx, y: view.y + dy, k: view.k} : view;
+  }
+
+  /** The node at a point of the world, or the closest one within a few pixels of the screen. */
+  function hitNode(nodes, x, y, k) {
+    let best = null, least = Math.min(6 / k, 12);
+    for (const node of nodes) {
+      const gap = Math.hypot(node.x - x, node.y - y) - node.r;
+      if (!node.leaving && gap < least) { best = node; least = gap; }
+    }
+    return best;
+  }
+
+  /** A slightly bent arrow between two circles, so that both directions of a pair can be seen. */
+  function linkCurve(a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const cx = (a.x + b.x) / 2 - dy * 0.13, cy = (a.y + b.y) / 2 + dx * 0.13;
+    const toward = (node, gap) => {
+      const length = Math.hypot(cx - node.x, cy - node.y) || 1;
+      const ux = (cx - node.x) / length, uy = (cy - node.y) / length;
+      return {x: node.x + ux * (node.r + gap), y: node.y + uy * (node.r + gap), ux, uy};
+    };
+    const start = toward(a, 2), end = toward(b, 4);
+    const at = t => ({x: (1 - t) ** 2 * start.x + 2 * t * (1 - t) * cx + t * t * end.x,
+                      y: (1 - t) ** 2 * start.y + 2 * t * (1 - t) * cy + t * t * end.y});
+    return {start, end, cx, cy, at};
+  }
+
+  // ----- session graph: labels -----
+
+  const LABEL_WIDTHS = [170, 110, 74, 48];
+  const NAME_LINE = 15, WORD_LINE = 14, LABEL_GAP = 4;
+  // [x, y, share of the width, share of the height]: direction from the node, and the label's own offset
+  const LABEL_PLACES = [[0, 1, -0.5, 0], [1, 0, 0, -0.5], [-1, 0, -1, -0.5], [0, -1, -0.5, -1],
+                        [0, 1, -0.25, 0], [0, 1, -0.75, 0], [0.7, 0.7, 0, 0], [-0.7, 0.7, -1, 0],
+                        [0.7, -0.7, 0, -1], [-0.7, -0.7, -1, -1], [0, -1, -0.25, -1], [0, -1, -0.75, -1]];
+
+  /** A name in one line. Piles of accents would reach into the lines above and below. */
+  function lineName(name) {
+    return known(name) ? name.normalize("NFC").replace(/\s+/g, " ").trim().replace(/(\p{Mn}{2})\p{Mn}+/gu, "$1") || DASH : DASH;
+  }
+
+  const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc][^\p{L}]*$/u;
+  /** Cut at the end until the text is at most `limit` wide. */
+  function shortenRight(text, limit, measure) {
+    if (measure(text) <= limit) return text;
+    const letters = Array.from(text);
+    let low = 0, high = letters.length;
+    while (low < high) {
+      const middle = low + high + 1 >> 1;
+      if (measure(letters.slice(0, middle).join("").trimEnd() + "\u2026") <= limit) low = middle;
+      else high = middle - 1;
+    }
+    const start = letters.slice(0, low).join("").trimEnd();
+    return start + "\u2026" + (RIGHT_TO_LEFT.test(start) ? "\u200f" : "");  // the mark puts the dots at the left end
+  }
+
+  /** Finds quickly whether a rectangle touches a circle or another rectangle. */
+  function createOccupancy() {
+    const cells = new Map(), SIZE = 64;
+    const visit = (box, use) => {
+      for (let i = Math.floor(box.left / SIZE); i <= Math.floor(box.right / SIZE); i++) {
+        for (let j = Math.floor(box.top / SIZE); j <= Math.floor(box.bottom / SIZE); j++) {
+          if (use(i * 65536 + j)) return true;
+        }
+      }
+      return false;
+    };
+    return {
+      add(box) {
+        visit(box, cell => { if (cells.has(cell)) cells.get(cell).push(box); else cells.set(cell, [box]); });
+      },
+      addCircle(x, y, r, key) { this.add({left: x - r, right: x + r, top: y - r, bottom: y + r, x, y, r, key}); },
+      /** `owner`: key of a circle that does not count. */
+      touches(box, margin, owner = undefined) {
+        const wide = {left: box.left - margin, right: box.right + margin, top: box.top - margin, bottom: box.bottom + margin};
+        return visit(wide, cell => (cells.get(cell) ?? []).some(other => {
+          if (other.gone || (owner !== undefined && other.key === owner) || other.left >= wide.right || other.right <= wide.left || other.top >= wide.bottom || other.bottom <= wide.top) return false;
+          return other.r === undefined
+            || Math.hypot(clamp(other.x, wide.left, wide.right) - other.x, clamp(other.y, wide.top, wide.bottom) - other.y) < other.r;
+        }));
+      },
+    };
+  }
+
+  /**
+   * Labels that touch neither each other nor a node.
+   * nodes: circles on the screen, {key, x, y, r, reach, name, word, rank, focus, extra, silent}. The lowest
+   *   rank chooses first; `focus` also tries places further away; `extra` ones only use what is left;
+   *   `silent` ones are only obstacles.
+   * memory: Map from the last call. A label keeps its place while that is free; a hidden or shortened
+   *   one returns only when there is room to spare, so nothing flickers while nodes move.
+   * Returns {labels: Map key -> {left, top, right, bottom, align, name, word}, hidden, occupancy}.
+   */
+  function placeLabels(nodes, width, height, measure, memory = new Map(), remember = true) {
+    const occupancy = createOccupancy(), labels = new Map(), hidden = [];
+    for (const node of nodes) occupancy.addCircle(node.x, node.y, node.r + 1, node.key);
+    const inside = node => node.x >= 0 && node.x <= width && node.y >= 0 && node.y <= height;
+    // The places around a node keep clear of it themselves, by less than the wider margins.
+    const fits = (label, margin, node) => label && label.left >= 2 && label.top >= 2 && label.right <= width - 2
+      && label.bottom <= height - 2 && !occupancy.touches(label, margin, node.key);
+
+    /** What one node may choose from, best first: its forms, each at several distances and places. */
+    const choices = node => {
+      const forms = [];
+      for (const limit of node.focus ? [280, ...LABEL_WIDTHS] : LABEL_WIDTHS) {
+        const name = shortenRight(node.name, limit, measure);
+        if (forms.at(-1)?.name !== name) forms.push({name, word: node.word});
+      }
+      if (node.word) forms.splice(node.focus ? forms.length : 2, forms.length, ...forms.slice(node.focus ? 0 : 1).map(form => ({...form, word: null})));
+      const compact = Math.max(0, forms.findIndex(form => !form.word && measure(form.name) <= LABEL_WIDTHS[2]));
+      const distances = [node.r + LABEL_GAP + (node.focus ? 3 : 0)];  // the ring needs room
+      if (node.reach > node.r) distances.push(node.reach + LABEL_GAP);
+      if (node.focus) for (let more = 8; more < 260; more += 8) distances.push(node.r + LABEL_GAP + more);
+      for (const form of forms) form.w = Math.ceil(Math.max(measure(form.name), form.word ? measure(form.word) : 0)) + 2;
+
+      const box = ({form, near, place}) => {
+        if (form >= forms.length || near >= distances.length) return null;
+        const {name, word, w} = forms[form], [dx, dy, ax, ay] = LABEL_PLACES[place];
+        if (near === 1 && node.reach > node.r && dy >= 0) return null;  // the fan is only above
+        const h = NAME_LINE + (word ? WORD_LINE : 0);
+        const left = node.x + dx * distances[near] + ax * w, top = node.y + dy * distances[near] + ay * h;
+        return {left, top, right: left + w, bottom: top + h, name, word, form, near, place,
+                align: ax === 0 ? "left" : ax === -1 ? "right" : "center"};
+      };
+      const search = (from, to, margin, reach = distances.length) => {
+        const tries = [];
+        for (let form = from; form < to; form++) for (let near = 0; near < reach; near++) tries.push({form, near});
+        if (node.focus) tries.sort((a, b) => a.near - b.near || a.form - b.form);  // better short than far away
+        for (const {form, near} of tries) {
+          for (let place = 0; place < LABEL_PLACES.length; place++) {
+            const label = box({form, near, place});
+            if (fits(label, margin, node)) return label;
+          }
+        }
+        return null;
+      };
+      return {box, search, compact, last: forms.length};
+    };
+
+    // First everyone gets a small place, or keeps the old one, so that long names cannot hide others.
+    const order = nodes.filter(node => !node.silent && inside(node)).sort((a, b) => a.rank - b.rank || byKey(a, b));
+    const options = new Map(order.map(node => [node, choices(node)])), reserved = new Map();
+    const before = node => {  // undefined: not seen before, or then it was not in focus; null: hidden
+      const old = memory.get(node.key);
+      return old && old.focus !== Boolean(node.focus) ? undefined : old;
+    };
+    const reserve = (node, label) => {
+      if (!label) return;
+      reserved.set(node, label);
+      occupancy.add(label);
+    };
+    for (const node of order.filter(node => node.focus)) {
+      const {box, search, last} = options.get(node), same = before(node) && box(before(node));
+      reserve(node, fits(same, 0, node) ? same : search(0, last, 1));
+    }
+    const others = order.filter(node => !node.focus && !node.extra);
+    for (const rank of new Set(others.map(node => node.rank))) {  // so a waiting session comes before an ended one
+      const group = others.filter(node => node.rank === rank);
+      for (const node of group) {
+        const old = before(node), same = old && options.get(node).box(old);
+        if (fits(same, 0, node)) reserve(node, same);
+      }
+      for (const node of group) {
+        if (reserved.has(node)) continue;
+        const {search, compact, last} = options.get(node);
+        reserve(node, search(compact, last, before(node) === null ? 5 : 1));
+      }
+    }
+    // Then each one takes the best that the others leave.
+    for (const node of order) {
+      const {box, search, last} = options.get(node), mine = reserved.get(node), old = before(node);
+      if (mine) mine.gone = true;
+      const same = old && box(old);
+      const label = node.focus ? mine && {...mine, gone: false} : fits(same, 0, node)
+          ? search(0, old.form, 6) ?? (old.near ? search(old.form, old.form + 1, 6, 1) : null) ?? same  // longer, or closer
+        : search(0, mine ? mine.form + 1 : node.extra ? last : 0, old === null ? 5 : 1) ?? (mine && {...mine, gone: false});
+      if (label) {
+        labels.set(node.key, label);
+        occupancy.add(label);
+      } else {
+        hidden.push(node.key);
+      }
+      if (remember) memory.set(node.key, label ? {form: label.form, near: label.near, place: label.place, focus: Boolean(node.focus)} : null);
+    }
+    if (remember) {
+      const present = new Set(order.map(node => node.key));
+      for (const key of memory.keys()) if (!present.has(key)) memory.delete(key);
+    }
+    return {labels, hidden, occupancy};
+  }
+
+  /**
+   * The circles and labels of a graph on the screen.
+   * focus: {selected, hovered: key of a node or null}
+   */
+  function graphScene(graph, view, width, height, measure, focus = {}, memory = undefined) {
+    const ranks = {waiting: 2, working: 3, idle: 4, ended: 5}, few = graph.sessions.length <= 12;
+    const nodes = [...graph.nodes.values()].map(node => {
+      const agent = node.agent !== null;
+      const chosen = node.key === focus.selected, hovered = node.key === focus.hovered;
+      const near = agent && (node.session === focus.selected || node.session === focus.hovered);
+      return {
+        key: node.key, x: node.x * view.k + view.x, y: node.y * view.k + view.y, r: node.r * view.k,
+        reach: (agent ? node.r : node.reach) * view.k,
+        name: lineName(node.name),
+        word: agent ? null : few || chosen || hovered || node.status === "waiting" || node.status === "working"
+          ? STATUS_WORDS[node.status].split(" ")[0] : null,
+        rank: chosen ? 0 : hovered ? 1 : agent ? near ? 6 : 7 : ranks[node.status],
+        focus: chosen || hovered,
+        extra: agent,
+        silent: node.leaving || (agent && !known(node.name)) || (agent && !hovered && !near && view.k < 1.5 && graph.agents.length > 12),
+      };
+    });
+    // A look with the pointer must not rearrange the names for good.
+    const transient = known(focus.hovered) && focus.hovered !== focus.selected;
+    return {nodes, ...placeLabels(nodes, width, height, measure, memory, !transient)};
+  }
+
+  /** The graph in words. */
+  function graphSummary({sessions, subagents, messages}) {
+    if (!sessions.length) return "No sessions in the last 24 hours.";
+    const many = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+    const links = graphLinks(sessions, messages), names = new Map(sessions.map(s => [s.id, s.name ?? DASH]));
+    const states = STATUSES.map(status => [sessions.filter(s => s.status === status).length, status])
+      .filter(([n]) => n).map(([n, status]) => `${n} ${status}`).join(", ");
+    const text = `${many(sessions.length, "session")}: ${states}. ${many(subagents.length, "subagent")}.`;
+    if (!links.length) return text + " No messages between them.";
+    const top = [...links].sort((a, b) => b.count - a.count).slice(0, 3)
+      .map(link => `${names.get(link.from)} to ${names.get(link.to)}, ${link.count}`).join("; ");
+    return `${text} Most messages: ${top}. The session list has all sessions.`;
+  }
+
   // ----- demo -----
 
   /** An invented snapshot in the format of docs/DATA.md. It depends only on the time. */
@@ -695,7 +1325,9 @@ globalThis.ArrakeenCore = (() => {
   return {DASH, STATUSES, STATUS_WORDS, SHORTCUTS, DEFAULT_SIZES, retryDelay, splitEvents, connectionView,
           modelLabel, filterSessions, sortSessions, neighbour, agentKey, duration, shortAge, since, clock,
           tokens, bytes, percent, share, shortenLeft, safeUrl, shortcut, parseSizes, fitSizes, sizeLimits,
-          movedSizes, middle,
+          movedSizes, middle, FORCES, DEFAULT_FORCES, parseForces, repulsion, nodeRadius, graphLinks, createGraph,
+          syncGraph, heatAll, isWarm, isFading, stepFades, stepGraph, settleGraph, dragNode, dropNode, releaseNode,
+          zoomAt, toWorld, fitView, revealView, hitNode, linkCurve, shortenRight, lineName, placeLabels, graphScene, graphSummary,
           clamp, demoSnapshot};
 })();
 </script>
@@ -730,6 +1362,7 @@ const state = {
   paused: saved.get("arrakeen.paused") === "1",
   reduced: matchMedia("(prefers-reduced-motion: reduce)"),
   sizes: core.parseSizes(saved.get("arrakeen.sizes")),  // wanted; core.fitSizes makes them fit
+  forces: core.parseForces(saved.get("arrakeen.forces")),
 };
 
 /** Also for the graph and the timeline: nothing may move when this is false. */
@@ -919,9 +1552,9 @@ function renderMachine() {
     setAttr(box, "title", item.title || `${item.name} ${item.value} ${item.extra}`);
     box.fill.style.width = `${(item.share ?? 0) * 100}%`;
   });
-  const notices = state.snapshot?.warnings.length ?? 0;
-  setHidden($("open-notices"), !notices);
-  setText($("open-notices"), count(notices, "notice"));
+  const warnings = state.snapshot?.warnings.length ?? 0;
+  setHidden($("open-warnings"), !warnings);
+  setText($("open-warnings"), count(warnings, "warning"));
 }
 
 function renderMotion() {
@@ -1043,6 +1676,7 @@ function select(id) {
   $("detail-scroll").scrollTop = 0;
   render();
   $("rows").rowsByKey?.get(id)?.scrollIntoView({block: "nearest"});
+  showInGraph(id);
 }
 
 function clearFilters() {
@@ -1069,7 +1703,9 @@ $("rows").addEventListener("click", event => {
 $("rows").addEventListener("focusin", event => {
   const row = event.target.closest(".row");
   if (row) state.cursorId = row.sessionId;
+  graphChanged();  // the focused row is named in the graph
 });
+$("rows").addEventListener("focusout", graphChanged);
 $("rows").addEventListener("keydown", event => {
   if (event.ctrlKey || event.altKey || event.metaKey) return;
   const step = {ArrowDown: 1, ArrowUp: -1, Home: -Infinity, End: Infinity}[event.key];
@@ -1078,14 +1714,433 @@ $("rows").addEventListener("keydown", event => {
   focusRow(core.neighbour(state.visible, state.cursorId, step));
 });
 
-// ---------- graph (a later step) ----------
+// ---------- session graph ----------
 
 for (let i = 0; i < 15; i++) {  // wind ripples, closer together towards the horizon
   const y = 170 + 7 * i + 1.6 * i * i, h = 5 + i * 1.7;
   $("ripples").append(svg("path", {d: `M-20 ${y}C130 ${y - 2 * h} 230 ${y + 2 * h} 400 ${y}S700 ${y - 2 * h} 920 ${y + h}`}));
 }
 
-function renderGraph() {}
+const canvas = $("graph-canvas"), pen = canvas.getContext("2d");
+const rootStyle = getComputedStyle(document.documentElement);
+const color = Object.fromEntries(["sand-1", "sand-2", "sand-3", "line", "handle", "ink", "soft", "shade", "spice", "spice-text"]
+  .map(name => [name, rootStyle.getPropertyValue(`--${name}`).trim()]));
+const NAME_FONT = `600 12px ${rootStyle.fontFamily}`, SMALL_FONT = `11.5px ${rootStyle.fontFamily}`;
+const markPaths = Object.fromEntries(Object.entries(MARKS).map(([status, parts]) =>
+  [status, parts.map(([kind, d]) => [kind, new Path2D(d)])]));
+
+const graph = {
+  sim: core.createGraph(),
+  snapshot: null,      // the one the nodes were made from
+  width: 0, height: 0,
+  view: {x: 0, y: 0, k: 1},
+  goal: null,          // the view to glide to
+  glided: null, pace: 0,  // the goal of the last step, and how fast it was
+  automatic: true,     // the view shows everything until the user moves it
+  hovered: null,       // key of the node under the pointer
+  scene: null,         // circles and labels on the screen; null when they must be placed again
+  places: new Map(),   // where the labels were
+  phase: 0,            // of the waves in working sessions
+  frame: 0, last: 0,
+  drawn: "",           // graphLook() of the last picture
+};
+
+const widths = new Map();
+/** Widths are measured once: this is called thousands of times while nodes move. */
+function nameWidth(text) {
+  let width = widths.get(text);
+  if (width === undefined) {
+    if (widths.size > 5000) widths.clear();
+    pen.font = NAME_FONT;
+    widths.set(text, width = pen.measureText(text).width);
+  }
+  return width;
+}
+
+/** May the graph move by itself? Old data stands still. */
+const graphMayMove = () => motionAllowed() && !document.body.classList.contains("stale");
+
+function renderGraph() {
+  const {snapshot} = state;
+  if (snapshot !== graph.snapshot) {
+    const {sim} = graph, first = !sim.nodes.size;
+    const added = core.syncGraph(sim, snapshot ?? {sessions: [], subagents: [], messages: []});
+    graph.snapshot = snapshot;
+    if (first) {  // the first picture is a finished one
+      core.settleGraph(sim, state.forces);
+      core.stepFades(sim, true);
+      if (graph.automatic) graph.view = fittedView();
+    } else if (added && graph.automatic && !allInView()) {
+      graph.goal = fittedView();
+    }
+    setText($("graph-summary"), snapshot ? core.graphSummary(snapshot) : "No data yet.");
+  } else if (graph.drawn === graphLook()) {  // render() also runs every second
+    return wakeGraph();
+  }
+  graphChanged();
+}
+
+/** What the picture depends on besides the nodes and the view. */
+const graphLook = () => JSON.stringify([state.selectedId, pointedKey(), graphMayMove(), devicePixelRatio]);
+
+/** Something about the graph changed: bring it up to date, draw it, and move on if there is a reason. */
+function graphChanged() {
+  if (!graph.width || document.hidden) return;
+  if (!graphMayMove()) {
+    core.stepFades(graph.sim, true);
+    if (state.reduced.matches && !pointer?.node) core.settleGraph(graph.sim, state.forces);
+    if (graph.goal) { graph.view = graph.goal; graph.goal = null; }
+  }
+  graph.scene = null;
+  drawGraph();
+  wakeGraph();
+}
+
+function wakeGraph() {
+  const {sim} = graph;
+  if (graph.frame || !graph.width || !graphMayMove()) return;
+  if (graph.goal || core.isWarm(sim) || core.isFading(sim) || sim.sessions.some(node => node.status === "working")) {
+    graph.frame = requestAnimationFrame(graphFrame);
+  } else {
+    graph.last = 0;
+  }
+}
+
+function graphFrame(time) {
+  graph.frame = 0;
+  if (!graphMayMove()) return;
+  const {sim} = graph;
+  const moving = graph.goal || core.isWarm(sim) || core.isFading(sim);
+  const passed = graph.last ? time - graph.last : 50;
+  if (passed < (moving ? 12 : 45)) return wakeGraph();  // the waves alone need no more than 20 pictures a second
+  graph.last = time;
+  graph.phase = (graph.phase + Math.min(passed, 100) / 2600) % 1;
+  if (moving) {
+    for (let i = core.clamp(Math.round(passed / 17), 1, 3); i > 0; i--) {
+      if (core.isWarm(sim)) core.stepGraph(sim, state.forces);
+      core.stepFades(sim);
+      glide();
+    }
+    if (!core.isWarm(sim) && graph.automatic && !graph.goal && !pointer && !allInView()) graph.goal = fittedView();
+    graph.scene = null;
+  }
+  drawGraph();
+  wakeGraph();
+}
+
+function glide() {
+  const {view, goal} = graph;
+  if (!goal) return;
+  const near = Math.abs(goal.x - view.x) + Math.abs(goal.y - view.y) < 0.5 && Math.abs(goal.k / view.k - 1) < 0.001;
+  graph.pace = goal === graph.glided ? Math.min(0.16, graph.pace + 0.012) : 0.012;  // starts gently
+  graph.glided = goal;
+  const step = (a, b) => a + (b - a) * graph.pace;
+  graph.view = near ? goal : {x: step(view.x, goal.x), y: step(view.y, goal.y), k: step(view.k, goal.k)};
+  if (near) graph.goal = null;
+}
+
+const liveNodes = () => [...graph.sim.nodes.values()].filter(node => !node.leaving);
+const fittedView = () => core.fitView(liveNodes(), graph.width, graph.height);
+const allInView = () => liveNodes().every(node => core.revealView(graph.view, node, graph.width, graph.height, 24) === graph.view);
+
+function showInGraph(id) {
+  const node = graph.sim.nodes.get(id);
+  if (!node || !graph.width) return;
+  const view = core.revealView(graph.goal ?? graph.view, node, graph.width, graph.height);
+  if (view === (graph.goal ?? graph.view)) return;
+  graph.goal = view;
+  graph.automatic = false;
+  graphChanged();
+}
+
+function forcesChanged() {
+  core.heatAll(graph.sim, 0.5);
+  if (!graphMayMove()) {  // the answer to a slider is not motion
+    core.settleGraph(graph.sim, state.forces);
+    if (graph.automatic) graph.view = fittedView();
+  }
+  graphChanged();
+}
+
+// ----- drawing -----
+
+/** The node whose name and links stand out besides the selected one. */
+function pointedKey() {
+  return graph.hovered ?? document.activeElement?.closest(".row")?.sessionId ?? null;
+}
+
+function drawGraph() {
+  const {width, height, sim} = graph, scale = devicePixelRatio || 1;
+  const pixels = [Math.round(width * scale), Math.round(height * scale)];
+  if (canvas.width !== pixels[0] || canvas.height !== pixels[1]) [canvas.width, canvas.height] = pixels;
+  pen.setTransform(scale, 0, 0, scale, 0, 0);
+  pen.clearRect(0, 0, width, height);
+  pen.lineCap = pen.lineJoin = "round";
+
+  const focus = {selected: state.selectedId, hovered: pointedKey()};
+  graph.scene ??= core.graphScene(sim, graph.view, width, height, nameWidth, focus, graph.places);
+  const {scene} = graph, circles = new Map(scene.nodes.map(node => [node.key, node]));
+  const sessionOf = key => sim.nodes.get(key)?.session ?? null;
+  const near = new Set([sessionOf(focus.selected), sessionOf(focus.hovered)].filter(Boolean));
+
+  drawAgentLines(circles);
+  drawLinks(circles, near);
+  pen.globalCompositeOperation = "destination-out";  // links pass behind the names
+  pen.globalAlpha = 0.8;
+  for (const {left, top, right, bottom} of scene.labels.values()) pen.fillRect(left, top + 1, right - left, bottom - top - 2);
+  pen.globalCompositeOperation = "source-over";
+  for (const node of sim.nodes.values()) drawNode(node, circles.get(node.key), node.key === focus.selected);
+  for (const [key, label] of scene.labels) drawLabel(label, sim.nodes.get(key), key === focus.selected, circles.get(key));
+  pen.globalAlpha = 1;
+  graph.drawn = graphLook();
+  renderGraphNote(focus.hovered);
+}
+
+function drawAgentLines(circles) {
+  pen.strokeStyle = color.line;
+  pen.lineWidth = 1;
+  for (const agent of graph.sim.nodes.values()) {
+    const from = agent.agent !== null && circles.get(agent.session), to = circles.get(agent.key);
+    if (!from) continue;
+    pen.globalAlpha = agent.fade;
+    pen.beginPath();
+    pen.moveTo(from.x, from.y);
+    pen.lineTo(to.x, to.y);
+    pen.stroke();
+  }
+}
+
+function drawLinks(circles, near) {
+  const counts = [], many = graph.sim.links.length > 40;  // then an arrow without a number is one message
+  for (const link of graph.sim.links) {
+    const a = circles.get(link.from), b = circles.get(link.to), chosen = near.has(link.from) || near.has(link.to);
+    const {start, end, cx, cy, at} = core.linkCurve(a, b);
+    pen.globalAlpha = Math.min(graph.sim.nodes.get(link.from).fade, graph.sim.nodes.get(link.to).fade) * (chosen ? 1 : near.size || many ? 0.45 : 0.75);
+    pen.strokeStyle = pen.fillStyle = chosen ? color.shade : color.handle;
+    pen.lineWidth = (chosen ? 1.5 : 1) + Math.min(1, Math.log10(link.count) / 2);
+    pen.beginPath();
+    pen.moveTo(start.x, start.y);
+    pen.quadraticCurveTo(cx, cy, end.x, end.y);
+    pen.stroke();
+    const {ux, uy} = end;  // points back along the curve
+    pen.beginPath();
+    pen.moveTo(end.x - 2 * ux, end.y - 2 * uy);
+    pen.lineTo(end.x + 6 * ux - 3.2 * uy, end.y + 6 * uy + 3.2 * ux);
+    pen.lineTo(end.x + 6 * ux + 3.2 * uy, end.y + 6 * uy - 3.2 * ux);
+    pen.fill();
+    counts.push({text: String(link.count), chosen, at, show: link.count > 1 || chosen || !many, long: Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r > 40});
+  }
+  if (!graph.scene.counts) {  // numbers only where they touch nothing
+    counts.sort((a, b) => b.chosen - a.chosen);
+    for (const count of counts) {
+      const w = nameWidth(count.text) / 2 + 2;
+      for (const t of count.long && count.show ? [0.5, 0.4, 0.6, 0.3, 0.7] : []) {
+        const {x, y} = count.at(t), box = {left: x - w, right: x + w, top: y - 7, bottom: y + 7};
+        if (graph.scene.occupancy.touches(box, 1)) continue;
+        graph.scene.occupancy.add(box);
+        count.x = x;
+        count.y = y;
+        break;
+      }
+    }
+    graph.scene.counts = counts.filter(count => count.x !== undefined);
+  }
+  pen.font = SMALL_FONT;
+  pen.textAlign = "center";
+  pen.textBaseline = "middle";
+  for (const {text, x, y, chosen} of graph.scene.counts) {
+    pen.globalAlpha = 1;
+    haloText(text, x, y, chosen ? color.shade : color.soft);
+  }
+}
+
+function haloText(text, x, y, fill) {
+  pen.strokeStyle = color["sand-1"];
+  pen.lineWidth = 3.5;
+  pen.strokeText(text, x, y);
+  pen.fillStyle = fill;
+  pen.fillText(text, x, y);
+}
+
+function drawNode(node, circle, selected) {
+  const {x, y, r} = circle, agent = node.agent !== null, working = !agent && node.status === "working";
+  if (x < -r - 9 || y < -r - 9 || x > graph.width + r + 9 || y > graph.height + r + 9) return;
+  pen.globalAlpha = node.fade;
+  pen.beginPath();
+  pen.arc(x, y, r, 0, 2 * Math.PI);
+  pen.fillStyle = agent ? color["sand-1"] : node.status === "ended" ? color["sand-2"] : color["sand-3"];
+  pen.fill();
+  pen.lineWidth = working ? 1.8 : 1;
+  pen.strokeStyle = working ? color.spice : node.status === "waiting" ? color.ink : agent ? color.line : color.handle;
+  pen.stroke();
+  if (selected || node.key === graph.hovered) {
+    pen.beginPath();
+    pen.arc(x, y, r + 3.5, 0, 2 * Math.PI);
+    pen.lineWidth = selected ? 2.5 : 1.2;
+    pen.strokeStyle = color.shade;
+    pen.stroke();
+  }
+  // The marks of the list, 16 units wide, at the size of the node.
+  const size = r * (agent ? 1.3 : 1.25) / 16;
+  pen.save();
+  pen.translate(x, y);
+  pen.scale(size, size);
+  pen.translate(-8, -8);
+  if (working) {
+    pen.beginPath();
+    pen.rect(0, 0, 16, 16);
+    pen.clip();
+  }
+  const ink = working ? color.spice : node.status === "ended" || agent ? color.soft : color.ink;
+  for (const [kind, path] of markPaths[node.status]) {
+    pen.strokeStyle = kind === "cut" ? color["sand-1"] : ink;
+    pen.fillStyle = ink;
+    pen.lineWidth = 1.7;
+    if (kind === "wave") pen.translate(8 * graph.phase, 0);
+    if (kind === "solid") pen.fill(path);
+    pen.stroke(path);
+    if (kind === "wave") pen.translate(-8 * graph.phase, 0);
+  }
+  pen.restore();
+}
+
+function drawLabel(label, node, selected, circle) {
+  const x = {left: label.left + 1, right: label.right - 1, center: (label.left + label.right) / 2}[label.align];
+  pen.globalAlpha = node.fade;
+  const dx = core.clamp(circle.x, label.left, label.right) - circle.x, dy = core.clamp(circle.y, label.top, label.bottom) - circle.y;
+  const away = Math.hypot(dx, dy);
+  if (circle.focus && away > circle.r + 20) {  // a revealed name can be far away: a line leads to it
+    pen.strokeStyle = color.shade;
+    pen.lineWidth = 1;
+    pen.beginPath();
+    pen.moveTo(circle.x + dx / away * (circle.r + 4), circle.y + dy / away * (circle.r + 4));
+    pen.lineTo(circle.x + dx, circle.y + dy);
+    pen.stroke();
+  }
+  pen.textAlign = label.align;
+  pen.textBaseline = "alphabetic";
+  pen.font = node.agent === null ? NAME_FONT : SMALL_FONT;
+  haloText(label.name, x, label.top + 11.5, node.status === "ended" || node.agent !== null ? color.soft : color.ink);
+  if (selected) {
+    pen.fillStyle = color.shade;
+    pen.fillRect(label.left + 1, label.top + 14, label.right - label.left - 2, 1.5);
+  }
+  if (!label.word) return;
+  pen.font = SMALL_FONT;
+  haloText(label.word, x, label.top + 25.5, node.status === "working" ? color["spice-text"] : color.soft);
+}
+
+/** One line in the header: the node under the pointer, or the size of the graph. */
+function renderGraphNote(key) {
+  const node = graph.sim.nodes.get(key), {sim} = graph;
+  let text = "";
+  if (node) {
+    const word = node.agent === null ? core.STATUS_WORDS[node.status] : `Subagent, ${node.status}`;
+    text = `${node.name ?? DASH}: ${word}${node.pinned ? ". Stays here until you double-click it" : ""}`;
+  } else if (sim.sessions.length) {
+    text = `${count(sim.sessions.length, "session")}, ${count(sim.agents.length, "subagent")}`;
+  } else {
+    text = state.snapshot ? "No sessions in the last 24 hours" : "No data yet";
+  }
+  setText($("graph-note"), text);
+}
+
+// ----- pointer -----
+
+let pointer = null;  // while a button is down: {id, x, y, node, moved, dx, dy}
+
+function nodeAt(event) {
+  const {x, y} = core.toWorld(graph.view, event.offsetX, event.offsetY);
+  const node = core.hitNode(graph.sim.nodes.values(), x, y, graph.view.k);
+  if (node) return node;
+  const inside = label => event.offsetX >= label.left && event.offsetX <= label.right
+    && event.offsetY >= label.top && event.offsetY <= label.bottom;
+  const key = [...graph.scene?.labels ?? []].find(([, label]) => inside(label))?.[0];
+  return graph.sim.nodes.get(key) ?? null;
+}
+
+function hover(node) {
+  const key = node?.key ?? null;
+  canvas.classList.toggle("over", key !== null);
+  if (key === graph.hovered) return;
+  graph.hovered = key;
+  graphChanged();
+}
+
+canvas.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || pointer) return;
+  canvas.setPointerCapture(event.pointerId);
+  const node = nodeAt(event), at = core.toWorld(graph.view, event.offsetX, event.offsetY);
+  pointer = {id: event.pointerId, x: event.offsetX, y: event.offsetY, node, moved: false,
+             dx: node ? node.x - at.x : 0, dy: node ? node.y - at.y : 0};
+});
+canvas.addEventListener("pointermove", event => {
+  if (!pointer) return hover(nodeAt(event));
+  if (event.pointerId !== pointer.id) return;
+  const {offsetX: x, offsetY: y} = event, {node} = pointer;
+  if (!pointer.moved && Math.hypot(x - pointer.x, y - pointer.y) < 4) return;
+  if (!pointer.moved) canvas.classList.add("moving");
+  graph.goal = null;
+  if (node) {
+    const at = core.toWorld(graph.view, x, y);
+    if (!node.leaving) core.dragNode(graph.sim, node, at.x + pointer.dx, at.y + pointer.dy);
+  } else {
+    graph.view = {...graph.view, x: graph.view.x + x - pointer.x, y: graph.view.y + y - pointer.y};
+    graph.automatic = false;
+    Object.assign(pointer, {x, y});
+  }
+  pointer.moved = true;
+  graphChanged();
+});
+canvas.addEventListener("pointerup", event => {
+  if (event.pointerId !== pointer?.id) return;
+  const {node, moved} = pointer;
+  if (!moved) select(node?.session ?? null);
+});
+canvas.addEventListener("lostpointercapture", () => {
+  if (!pointer) return;
+  const {node, moved} = pointer;
+  pointer = null;
+  canvas.classList.remove("moving");
+  if (node && moved) core.dropNode(node);
+  graphChanged();
+});
+canvas.addEventListener("pointerleave", () => { if (!pointer) hover(null); });
+canvas.addEventListener("dblclick", event => {
+  const node = nodeAt(event);
+  if (!node) return;
+  core.releaseNode(graph.sim, node);
+  graphChanged();
+});
+canvas.addEventListener("wheel", event => {
+  // On a small screen the page scrolls; there the wheel zooms only with Ctrl, like a pinch.
+  if (!event.ctrlKey && getComputedStyle(document.body).overflowY === "auto") return;
+  event.preventDefault();
+  const lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
+  const amount = core.clamp(event.deltaY * lines, -240, 240) * (event.ctrlKey ? 0.01 : 0.0015);
+  graph.view = core.zoomAt(graph.view, event.offsetX, event.offsetY, Math.exp(-amount));
+  graph.goal = null;
+  graph.automatic = false;
+  graphChanged();
+}, {passive: false});
+
+$("fit").addEventListener("click", () => {
+  graph.automatic = true;
+  graph.places.clear();
+  graph.goal = fittedView();
+  graphChanged();
+});
+
+new ResizeObserver(() => {
+  const {clientWidth: width, clientHeight: height} = $("graph-area");
+  const {view} = graph, dx = (width - graph.width) / 2, dy = (height - graph.height) / 2;
+  const first = !graph.width;
+  Object.assign(graph, {width, height, goal: null});
+  if (graph.automatic) graph.places.clear();  // another zoom: names find their best places again
+  if (!width || !height) return void (graph.width = 0);
+  graph.view = graph.automatic || first ? fittedView() : {...view, x: view.x + dx, y: view.y + dy};
+  graphChanged();
+}).observe($("graph-area"));
 
 // ---------- details ----------
 
@@ -1266,6 +2321,27 @@ function renderMessages(now) {
 
 // ---------- help and settings ----------
 
+const sliders = Object.entries(core.FORCES).map(([key, {label, min, max, step, unit}]) => {
+  const row = make("label", "slider"), input = make("input"), value = make("output");
+  Object.assign(input, {type: "range", min, max, step});
+  row.append(make("span", "", label), value, input);
+  input.addEventListener("input", () => setForces({...state.forces, [key]: input.valueAsNumber}));
+  $("forces").append(row);
+  return () => {
+    if (input.valueAsNumber !== state.forces[key]) input.value = state.forces[key];
+    setText(value, state.forces[key] + unit);
+    setAttr(input, "aria-valuetext", state.forces[key] + unit);
+  };
+});
+
+function setForces(forces) {
+  state.forces = forces;
+  saved.set("arrakeen.forces", JSON.stringify(forces));
+  forcesChanged();
+  renderSettings();
+}
+$("default-forces").addEventListener("click", () => setForces({...core.DEFAULT_FORCES}));
+
 for (const [key, , text] of core.SHORTCUTS) {
   const term = make("dt");
   term.append(make("kbd", "", {" ": "Space", Escape: "Esc"}[key] ?? key));
@@ -1277,6 +2353,7 @@ function renderSettings() {
   const line = item => make("li", "", item);
   $("pause-motion").checked = state.paused;
   setHidden($("reduced-note"), !state.reduced.matches);
+  for (const update of sliders) update();
   const machine = machineItems(state.snapshot?.machine ?? NO_MACHINE).all;
   syncList($("machine-more"), machine.map((text, i) => ({text, i})), item => item.i, item => line(item.text),
            (node, item) => setText(node, item.text));
@@ -1291,7 +2368,7 @@ function openSettings() {
 }
 $("open-help").addEventListener("click", () => $("help").showModal());
 $("open-settings").addEventListener("click", openSettings);
-$("open-notices").addEventListener("click", openSettings);
+$("open-warnings").addEventListener("click", openSettings);
 $("motion").addEventListener("click", toggleMotion);
 $("pause-motion").addEventListener("change", toggleMotion);
 $("reset-sizes").addEventListener("click", () => saveSizes({...core.DEFAULT_SIZES}));
