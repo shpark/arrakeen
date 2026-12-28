@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arrakeen</title>
+<link rel="icon" href="data:,">
+<style nonce="__NONCE__">
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 3rem auto; max-width: 40rem; padding: 0 1rem; }
+</style>
+</head>
+<body>
+<h1>Arrakeen</h1>
+<p id="connection" role="status">Connecting</p>
+<p>Sessions: <span id="count">unknown</span></p>
+<script nonce="__NONCE__">
+"use strict";
+const SILENCE = 20000;  // heartbeats come every 5 s
+const RETRY = 2000;
+const STALE = 15000;
+let stream = null;  // AbortController of the current connection
+let problem = null, stale = false;
+
+function show(id, text) {
+  document.getElementById(id).textContent = text;
+}
+
+// The token arrives in the fragment, which browsers never send to a server.
+function takeToken() {
+  const token = new URLSearchParams(location.hash.slice(1)).get("token");
+  if (!token) return false;
+  sessionStorage.setItem("token", token);
+  history.replaceState(null, "", location.pathname + location.search);
+  return true;
+}
+
+function onEvent(name, data) {
+  if (name === "snapshot") {
+    problem = null;
+    show("count", data.sessions.length);
+  } else if (name === "problem") {
+    problem = data.message;
+  } else if (name === "heartbeat") {
+    stale = data.collectedAt !== null && data.at - data.collectedAt > STALE;
+  }
+  show("connection", problem ? "Connected, but " + problem
+       : stale ? "Connected, but the data is old" : "Connected");
+}
+
+// EventSource cannot send the Authorization header, so the stream is read with fetch.
+async function readEvents(token, controller) {
+  let timer;
+  const alive = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(), SILENCE);
+  };
+  try {
+    alive();
+    const response = await fetch("/api/events", {
+      headers: {Authorization: "Bearer " + token}, signal: controller.signal,
+    });
+    if (response.status === 401) return "refused";
+    if (!response.ok) return "lost";
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) return "lost";
+      alive();
+      const events = (buffer + value).split("\n\n");
+      buffer = events.pop();
+      for (const event of events) {
+        const [, name, data] = event.match(/^event: (.*)\ndata: (.*)$/);
+        onEvent(name, JSON.parse(data));
+      }
+    }
+  } catch {
+    return "lost";
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
+async function connect() {
+  const token = sessionStorage.getItem("token");
+  if (stream) stream.abort();
+  if (!token) return show("connection", "No access. Run: python3 arrakeen.py url");
+  for (;;) {
+    const mine = stream = new AbortController();
+    const result = await readEvents(token, mine);
+    if (stream !== mine) return;  // a newer connect() took over
+    if (result === "refused") {
+      return show("connection", "The token is not valid. Run: python3 arrakeen.py url");
+    }
+    show("connection", "Disconnected, trying again");
+    await new Promise(resolve => setTimeout(resolve, RETRY));
+    if (stream !== mine) return;
+  }
+}
+
+takeToken();
+connect();
+// Opening a new address in the same tab changes only the fragment.
+addEventListener("hashchange", () => { if (takeToken()) connect(); });
+</script>
+</body>
+</html>
