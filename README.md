@@ -1,10 +1,12 @@
-A local, read-only dashboard for Claude Code sessions.
+<h1 align="center"><img src="docs/logo.svg" height="30" alt=""> Arrakeen</h1>
 
-# <img src="docs/logo.svg" height="26" alt=""> Arrakeen
+<p align="center">A local, read-only dashboard for Claude Code sessions.</p>
+
+<p align="center"><a href="https://arrakeen-demo.pages.dev"><b>Live demo</b></a></p>
+
+[![The dashboard with invented demo data](docs/screenshot.png)](https://arrakeen-demo.pages.dev)
 
 Arrakeen is unofficial and not affiliated with Anthropic. The name is a nod to the capital in Dune.
-
-![The dashboard with invented demo data](docs/screenshot.png)
 
 ## What it shows
 
@@ -41,7 +43,7 @@ only; open the address again in a new tab.
 - **New token**: stop the server, delete the file `token` in the state folder, start again.
 - **Claude folder**: `~/.claude`, or `CLAUDE_CONFIG_DIR`, or `python3 arrakeen.py --claude-dir DIR serve`.
 
-**Demo.** Open `index.html#demo` as a file, or `http://127.0.0.1:8787/#demo`. It shows invented data and makes
+**Demo.** Visit [arrakeen-demo.pages.dev](https://arrakeen-demo.pages.dev), or open `index.html#demo` as a file, or `http://127.0.0.1:8787/#demo`. It shows invented data and makes
 no API request.
 
 **From another computer.** Use an SSH tunnel with the *same* port number on both ends:

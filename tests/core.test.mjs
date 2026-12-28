@@ -195,7 +195,10 @@ test("panel sizes: saved, broken and too large", () => {
   assert.deepEqual(core.parseSizes("{broken"), core.DEFAULT_SIZES);
   assert.deepEqual(core.parseSizes('{"list":250,"details":"x"}'), {...core.DEFAULT_SIZES, list: 250});
   const roomy = core.fitSizes(core.DEFAULT_SIZES, 1440, 840);
-  assert.deepEqual(roomy, core.DEFAULT_SIZES);
+  assert.deepEqual(roomy, {...core.DEFAULT_SIZES, timeline: 864});
+  assert.equal(core.fitSizes(core.DEFAULT_SIZES, 2560, 1300).timeline, 1536);  // a share of the window
+  assert.equal(core.parseSizes('{"timeline":560}').timeline, null);  // the default of older versions
+  assert.equal(core.parseSizes('{"timeline":700}').timeline, 700);
   for (const [width, height] of [[1024, 640], [760, 390], [800, 2000]]) {
     const fit = core.fitSizes({list: 5000, details: 5000, bottom: 5000, timeline: 5000}, width, height);
     assert.ok(fit.list + fit.details + 250 + 14 <= width);

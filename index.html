@@ -141,6 +141,7 @@
   .again { margin-inline-start: 40px; unicode-bidi: isolate; }  /* the beginning, which follows the end */
   .name { font-weight: 650; unicode-bidi: isolate; text-align: left; }  /* also with dir=auto, which cuts long names at their end */
   .row .side { font-size: 11px; color: var(--soft); text-align: end; line-height: 16px; }
+  .row .name { font-size: 11.5px; font-weight: 600; line-height: 16px; }
   .row .sub { font-size: 11px; }
   .row .sub { grid-column: 2 / -1; }
   .row .folder { grid-column: 2; line-height: 16px; }
@@ -669,7 +670,8 @@ globalThis.ArrakeenCore = (() => {
   // ----- panel sizes -----
 
   const DIVIDER = 7;
-  const DEFAULT_SIZES = {list: 304, details: 372, bottom: 236, timeline: 560};
+  const DEFAULT_SIZES = {list: 304, details: 372, bottom: 236, timeline: null};  // null: TIMELINE_SHARE of the width
+  const TIMELINE_SHARE = 0.6, OLD_TIMELINE = 560;
   const MIN = {list: 200, canvas: 250, details: 240, upper: 200, bottom: 110, timeline: 220, messages: 260};
 
   /** Saved sizes, with defaults for everything missing or unusable. */
@@ -677,7 +679,7 @@ globalThis.ArrakeenCore = (() => {
     let saved = null;
     try { saved = JSON.parse(text); } catch { /* use the defaults */ }
     return Object.fromEntries(Object.entries(DEFAULT_SIZES).map(([key, size]) =>
-      [key, Number.isFinite(saved?.[key]) ? saved[key] : size]));
+      [key, Number.isFinite(saved?.[key]) && !(key === "timeline" && saved[key] === OLD_TIMELINE) ? saved[key] : size]));
   }
 
   /** The sizes that fit into width x height, starting from the wanted ones. */
@@ -692,7 +694,7 @@ globalThis.ArrakeenCore = (() => {
     return {
       list, details,
       bottom: Math.max(MIN.bottom, Math.min(wanted.bottom, height - MIN.upper - DIVIDER)),
-      timeline: Math.max(MIN.timeline, Math.min(wanted.timeline, width - MIN.messages - DIVIDER)),
+      timeline: Math.max(MIN.timeline, Math.min(wanted.timeline ?? Math.round(width * TIMELINE_SHARE), width - MIN.messages - DIVIDER)),
     };
   }
 
@@ -3981,7 +3983,7 @@ function layout() {
 
 function resize(key, size) {
   const limits = core.sizeLimits(key, fitted, $("work").clientWidth, $("work").clientHeight);
-  state.sizes = core.movedSizes(state.sizes, fitted, key, core.clamp(size, ...limits));
+  state.sizes = core.movedSizes(state.sizes, fitted, key, size === null ? null : core.clamp(size, ...limits));
   layout();
 }
 
