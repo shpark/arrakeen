@@ -135,9 +135,10 @@
   /* the chosen row has the tone of the canvas */
   .row[aria-selected="true"] { background: var(--base); border-color: var(--line); }
   .row[aria-selected="true"] .name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: var(--accent); }
-  .one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }  /* slides while the pointer is on its row: see rollLines() */
+  .one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }  /* goes around while the pointer is on its row: see rollLines() */
   .text.one-line, code.one-line, dd.one-line { white-space: nowrap; overflow-wrap: normal; }
   .one-line.rolling { text-overflow: clip; }
+  .again { margin-inline-start: 40px; unicode-bidi: isolate; }  /* the beginning, which follows the end */
   .name { font-weight: 650; unicode-bidi: isolate; text-align: left; }  /* also with dir=auto, which cuts long names at their end */
   .row .side { font-size: 11px; color: var(--soft); text-align: end; line-height: 16px; }
   .row .sub { font-size: 11px; }
@@ -2145,43 +2146,88 @@ function fitFolders() {
   }
 }
 
-// Lines never wrap. Those that are cut off slide sideways while the pointer is on their row, and back again.
+// Lines never wrap. While the pointer is on a row, its cut-off lines go around: the beginning follows the end.
+// When it leaves, they glide back to their beginning, the shorter way.
 // Each frame measures anew, so texts, widths and rows may change meanwhile. This sets scrollLeft because
 // Chrome does not repaint the text while text-indent changes in small steps.
 const ROLLING_ROWS = ".row, .lane, #message-rows > li, .notice, .stack > li, .facts > div", ROLLING_LINES = ".one-line, .folder";
-const rolled = {row: null, starts: new Map(), frame: 0};  // starts: line -> time at which its current round began
+const ROLL_GAP = 40, ROLL_SPEED = 0.04, ROLL_BACK = 350;  // px, as in .again; px in a millisecond; milliseconds
+const rolled = {row: null, lines: new Map(), frame: 0};  // lines: line -> {place, round, last, wait, back}
 
 function rollRow(row) {
   rolled.row = row;
   if (row && !rolled.frame) rolled.frame = requestAnimationFrame(rollLines);
 }
 
+function restLine(line) {
+  line.querySelector(":scope > .again")?.remove();
+  line.classList.remove("rolling");
+  line.scrollLeft = 0;
+  line.fitted = null;
+}
+
+function placeLine(line, place) {
+  line.scrollLeft = place;
+  if (place >= 1 && !line.scrollLeft) line.scrollLeft = -place;  // right-to-left text
+}
+
+/** Puts a second copy behind the text of a cut-off line. Returns the length of one round, or 0 if the text fits. */
+function wrapLine(line) {
+  let again = line.querySelector(":scope > .again"), own = [...line.childNodes].filter(node => node !== again);
+  const text = () => own.map(node => node.textContent).join("");
+  if (line.path && text() !== line.path) {  // folders are cut in the script
+    line.textContent = line.path;
+    own = [...line.childNodes];
+    again = null;
+  }
+  if (!own.length) return 0;
+  const range = document.createRange();
+  range.setStartBefore(own[0]);
+  range.setEndAfter(own.at(-1));
+  const {width} = range.getBoundingClientRect();
+  if (width - line.getBoundingClientRect().width < 0.02) return 0;
+  if (again?.textContent !== text()) {
+    again?.remove();
+    again = make("span", "again");
+    again.setAttribute("aria-hidden", "true");
+    again.append(...own.map(node => node.cloneNode(true)));
+    line.append(again);
+  }
+  line.classList.add("rolling");
+  return width + ROLL_GAP;
+}
+
 function rollLines(now) {
-  const {row, starts} = rolled;
-  const lines = !row?.isConnected || state.reduced.matches ? []
+  const {row, lines} = rolled;
+  const wanted = !row?.isConnected || state.reduced.matches ? []
     : [row, ...row.querySelectorAll(ROLLING_LINES)].filter(line => line.matches(ROLLING_LINES));
-  const left = [...starts.keys()].filter(line => !lines.includes(line));
-  for (const line of left) {
-    starts.delete(line);
-    line.classList.remove("rolling");
-    line.scrollLeft = 0;
-    line.fitted = null;
+  let refit = false;
+  for (const line of wanted) {
+    const at = lines.get(line) ?? {place: 0, wait: now + 400};
+    at.round = wrapLine(line);
+    if (!at.round) {  // it fits
+      if (lines.delete(line)) restLine(line);
+      continue;
+    }
+    if (now > at.wait) at.place = (at.place + Math.min(now - at.last, 100) * ROLL_SPEED) % at.round;
+    Object.assign(at, {last: now, back: null});
+    placeLine(line, at.place);
+    lines.set(line, at);
   }
-  if (left.some(line => line.path !== undefined)) fitFolders();
-  for (const line of lines) {
-    if (!starts.has(line)) starts.set(line, now);
-    line.classList.add("rolling");
-    if (line.path) setText(line, line.path);  // folders are cut in the script
-    const hidden = line.scrollWidth - line.clientWidth;
-    const there = hidden / 0.06, back = Math.min(there, 600);  // ms, at 60 px a second
-    let time = now - starts.get(line);
-    if (hidden < 2 || time > 2200 + there + back) starts.set(line, now), time = 0;
-    const place = hidden < 2 ? 0 : time < 1700 + there ? core.clamp((time - 500) * 0.06, 0, hidden)
-      : hidden * Math.max(0, 1 - (time - 1700 - there) / back);
-    line.scrollLeft = place;
-    if (place && !line.scrollLeft) line.scrollLeft = -place;  // right-to-left text
+  for (const [line, at] of lines) {
+    if (wanted.includes(line)) continue;
+    at.back ??= {from: at.place, to: at.place > at.round / 2 ? at.round : 0, start: now};
+    const part = Math.min(1, (now - at.back.start) / ROLL_BACK), eased = 1 - (1 - part) ** 3;
+    if (part < 1 && at.place && line.isConnected && line.matches(ROLLING_LINES) && line.querySelector(":scope > .again")) {
+      placeLine(line, at.place = at.back.from + (at.back.to - at.back.from) * eased);
+    } else {
+      lines.delete(line);
+      restLine(line);
+      refit ||= line.path !== undefined;
+    }
   }
-  rolled.frame = row ? requestAnimationFrame(rollLines) : 0;
+  if (refit) fitFolders();
+  rolled.frame = row || lines.size ? requestAnimationFrame(rollLines) : 0;
 }
 
 /** A new order must not bring another row under the pointer: the row there keeps its place, the others move around it. */
