@@ -6,46 +6,1435 @@
 <title>Arrakeen</title>
 <link rel="icon" href="data:,">
 <style nonce="__NONCE__">
-  :root { color-scheme: light dark; }
-  body { font: 16px/1.5 system-ui, sans-serif; margin: 3rem auto; max-width: 40rem; padding: 0 1rem; }
+  :root {
+    color-scheme: light;
+    /* Panels are terraces of sand: a change of tone separates them, not boxes. */
+    --sand-1: #faf4e7;  /* canvas, the lightest */
+    --sand-2: #f2e8d3;
+    --sand-3: #e9dcc0;
+    --sand-4: #dfcfad;  /* top bar */
+    --line: #cbb98f;
+    --handle: #8a7549;
+    --ink: #2e2618;
+    --soft: #5b4d35;
+    --shade: #264b63;   /* focus, selection, links: a cool shadow */
+    --spice: #c4560a;   /* working sessions only */
+    --spice-text: #8f3d00;
+    font: 14px/1.45 Seravek, Candara, Ubuntu, "Noto Sans", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+    background: var(--sand-1);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
+  ul { list-style: none; }
+  h2 { font-size: 14px; font-weight: 650; }
+  h3 { font-size: 13px; font-weight: 650; }
+  a { color: var(--shade); }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--shade); outline-offset: 2px; }
+  code { font: 12px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  .soft { color: var(--soft); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .button { border: 1px solid var(--soft); background: transparent; border-radius: 5px; padding: 2px 10px; white-space: nowrap; }
+  .button:hover { background: var(--sand-1); }
+  .link { border: 0; background: none; padding: 0; color: var(--shade); font-weight: 600; text-align: start;
+    text-decoration: underline; text-decoration-color: transparent; overflow-wrap: anywhere; }
+  .link:disabled { color: var(--soft); text-decoration: none; cursor: auto; }
+  .link:hover:enabled { text-decoration-color: currentColor; }
+
+  /* status marks: every status has its own shape, and a word beside it */
+  .mark { width: 16px; height: 16px; flex: none; overflow: hidden; fill: none; stroke: currentColor;
+    stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .mark .solid { fill: currentColor; }
+  .mark .cut { stroke: var(--sand-1); }
+  .is-working .mark { color: var(--spice); }
+  .is-working .word { color: var(--spice-text); font-weight: 600; }
+  .is-waiting .word { font-weight: 700; }
+  @keyframes drift { to { transform: translateX(8px); } }
+  .motion:not(.stale) .is-working .wave { animation: drift 2.6s linear infinite; }
+
+  /* top bar */
+  #top { background: var(--sand-4); display: flex; align-items: center; gap: 24px; padding: 8px 14px 8px 18px; min-height: 52px; }
+  #top h1 { font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+  #machine { display: flex; flex-wrap: wrap; gap: 20px 22px; flex: 1; min-width: 0; height: 26px; overflow: hidden; }  /* what does not fit is left out whole; settings list all */
+  .gauge { white-space: nowrap; }
+  .gauge dt { display: inline; color: var(--soft); }
+  .gauge dd { display: inline; margin-left: 5px; font-weight: 600; }
+  .gauge .extra { font-weight: 400; color: var(--soft); }
+  .track { display: block; height: 3px; margin-top: 2px; background: var(--line); border-radius: 2px; }
+  .fill { display: block; height: 100%; width: 0; background: var(--soft); border-radius: 2px; }
+  #actions { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  #notify-slot:empty { display: none; }
+  #chip { display: flex; align-items: center; gap: 6px; margin-right: 8px; }
+  #chip::before { content: ""; width: 9px; height: 9px; border: 2px solid var(--ink); border-radius: 50%; }
+  #chip[data-level="ok"]::before { background: var(--ink); }
+  #chip[data-level="bad"]::before { border-radius: 0; height: 0; border-width: 0 0 2px; }
+  #chip[data-level="demo"]::before { border-radius: 0; }
+  #banner { background: var(--ink); color: var(--sand-1); padding: 8px 18px; display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; min-height: 44px; }
+  #banner .button { border-color: var(--sand-3); }
+  #banner .button:hover { color: var(--ink); }
+  #banner :focus-visible { outline-color: var(--sand-1); }
+  .stale #work, .stale #machine { filter: grayscale(1); }
+
+  /* panels */
+  #work { flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) 7px var(--bottom, 230px); }
+  #upper { display: grid; min-height: 0; grid-template-columns: var(--list, 300px) 7px minmax(0, 1fr) 7px var(--details, 360px); }
+  #lower { display: grid; min-height: 0; grid-template-columns: var(--timeline, 700px) 7px minmax(0, 1fr); }
+  .panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .panel > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 16px 7px; min-height: 42px; }
+  .scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--line) transparent; scrollbar-width: thin; }
+  #list-scroll { overflow-anchor: none; }  /* renderList keeps the place itself */
+  #sessions, .edge-list { background: var(--sand-3); }
+  #graph { background: var(--sand-1); }
+  #details, .edge-details { background: var(--sand-2); }
+  #timeline, .edge-bottom { background: var(--sand-2); }
+  #messages, .edge-timeline { background: var(--sand-3); }
+  .edge-bottom { border-top: 1px solid var(--line); }
+  .edge { position: relative; touch-action: none; user-select: none; cursor: col-resize; }
+  .edge-bottom { cursor: row-resize; }
+  .edge::after { content: ""; position: absolute; inset: 0; margin: auto; width: 3px; height: 28px; border-radius: 2px; background: var(--handle); }
+  .edge-bottom::after { width: 28px; height: 3px; }
+  .edge:hover::after, .edge:focus-visible::after, .edge.dragging::after { background: var(--shade); }
+  .edge:focus-visible { outline-offset: -2px; }
+
+  /* session list */
+  #tools { padding: 12px 8px 8px 14px; display: grid; gap: 8px; }
+  #search { width: 100%; background: var(--sand-1); border: 1px solid var(--soft); border-radius: 5px; padding: 5px 9px; }
+  #search::placeholder { color: var(--soft); opacity: 1; }
+  #filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 4px; }
+  .filter { display: grid; grid-template-columns: 16px 1fr; align-items: center; column-gap: 5px; text-align: start;
+    border: 1px solid transparent; background: var(--sand-2); border-radius: 5px; padding: 3px 5px; }
+  .filter span { grid-column: 1 / -1; font-size: 12px; overflow: hidden; }
+  .filter:hover { border-color: var(--line); }
+  .filter[aria-pressed="true"] { background: var(--sand-1); border-color: var(--ink); }
+  .filter b { font-weight: 650; }
+  #count { font-size: 12px; color: var(--soft); }
+  #rows { padding-bottom: 12px; }
+  .row { display: grid; grid-template-columns: 16px minmax(0, 1fr) fit-content(45%); column-gap: 9px; align-items: start; padding: 6px 12px 6px 14px; cursor: pointer; border-block: 1px solid transparent; }
+  .row > .mark { margin-top: 2px; }
+  .row:hover { background: var(--sand-2); }
+  .row:focus-visible { outline-offset: -2px; }
+  /* the chosen row has the tone of the canvas */
+  .row[aria-selected="true"] { background: var(--sand-1); border-color: var(--line); }
+  .row[aria-selected="true"] .name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: var(--shade); }
+  .one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .name { font-weight: 650; unicode-bidi: isolate; }
+  .row .side { font-size: 12px; color: var(--soft); text-align: end; line-height: 20px; }
+  .row .sub { font-size: 12.5px; }
+  .row .sub { grid-column: 2 / -1; }
+  .row .folder { grid-column: 2; line-height: 20px; }
+  .folder { font-size: 12px; color: var(--soft); white-space: nowrap; overflow: hidden; unicode-bidi: isolate; }
+  .empty { padding: 14px 16px; color: var(--soft); max-width: 46ch; display: grid; gap: 10px; justify-items: start; }
+
+  /* canvas: wind ripples until the graph moves in */
+  #graph { position: relative; overflow: hidden; }
+  #ripples { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--sand-3); stroke-width: 1.5; }
+  #graph header { position: relative; }
+  .later { padding: 4px 16px; color: var(--soft); max-width: 44ch; position: relative; }
+
+  /* details */
+  #details .scroll { padding: 14px 16px 24px 12px; }
+  #detail-body { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+  #d-name { font-size: 19px; line-height: 1.25; font-weight: 700; overflow-wrap: anywhere; unicode-bidi: isolate; }
+  .state-line { display: flex; gap: 7px; margin-top: 6px; }
+  .state-line .mark { margin-top: 2px; }
+  .state-line > div { min-width: 0; overflow-wrap: anywhere; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 9px 14px; }
+  .facts .wide { grid-column: 1 / -1; }
+  .facts dt { font-size: 12px; color: var(--soft); }
+  .facts dd { overflow-wrap: anywhere; }
+  .facts .folder { font-size: 13px; color: var(--ink); }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; max-width: 75ch; }
+  .block h3 { margin-bottom: 4px; }
+  .block h3 span { font-weight: 400; color: var(--soft); margin-left: 4px; }
+  .stack { display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); }
+  .stack > li { overflow-wrap: anywhere; }
+  .agent { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 8px; }
+  .agent .mark { margin-top: 2px; }
+  .meta { font-size: 12.5px; color: var(--soft); }
+
+  /* messages */
+  #message-rows > li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 10px; padding: 5px 16px 7px; }
+  #message-rows time { color: var(--soft); font-size: 12.5px; line-height: 20px; }
+  .who { display: grid; grid-template-columns: fit-content(60%) auto minmax(0, 1fr); gap: 5px; }
+  .who .link { justify-self: start; max-width: 100%; }
+  .clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; }
+  #message-rows .text { max-width: 100ch; }
+
+  dialog { border: 1px solid var(--soft); border-radius: 8px; background: var(--sand-1); color: var(--ink); padding: 20px 24px; width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; }
+  dialog::backdrop { background: rgb(46 38 24 / .35); }
+  dialog h2 { font-size: 19px; margin-bottom: 12px; }
+  dialog h3 { margin: 16px 0 4px; }
+  dialog form { margin-top: 18px; }
+  .keys { display: grid; grid-template-columns: auto 1fr; gap: 7px 16px; align-items: baseline; }
+  kbd { font: inherit; font-weight: 600; border: 1px solid var(--soft); border-bottom-width: 2px; border-radius: 4px; padding: 0 7px; background: var(--sand-2); }
+  .plain { display: grid; gap: 4px; overflow-wrap: anywhere; }
+
+  @media (max-width: 1240px) {
+    #top { gap: 16px; } #machine { column-gap: 16px; }
+    .gauge .extra { display: none; }
+  }
+  /* too small for side by side: one column that scrolls */
+  @media (max-width: 759px), (max-height: 439px) {
+    body { height: auto; overflow: auto; }
+    #top { flex-wrap: wrap; } #machine { height: auto; row-gap: 8px; order: 3; flex-basis: 100%; }
+    #work, #upper, #lower { display: block; }
+    .edge { display: none; }
+    .panel { max-height: 70vh; }
+    #sessions .scroll { min-height: 160px; }
+    #graph, #timeline { min-height: 120px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 </style>
 </head>
 <body>
-<h1>Arrakeen</h1>
-<p id="connection" role="status">Connecting</p>
-<p>Sessions: <span id="count">unknown</span></p>
+<header id="top">
+  <h1>Arrakeen</h1>
+  <dl id="machine" aria-label="This machine"></dl>
+  <div id="actions">
+    <span id="chip"></span>
+    <button class="button" id="open-notices" type="button" hidden></button>
+    <span id="notify-slot"></span><!-- place for the notification button -->
+    <button class="button" id="open-help" type="button">Help</button>
+    <button class="button" id="open-settings" type="button">Settings</button>
+  </div>
+</header>
+<p class="sr" id="announce" role="status"></p>
+<div id="banner" hidden>
+  <span id="banner-text"></span>
+  <span id="banner-access" hidden>In a terminal, in the Arrakeen folder, run <code>python3 arrakeen.py url</code> and open the address it prints in this tab.</span>
+  <button class="button" id="retry" type="button">Try now</button>
+</div>
+
+<main id="work">
+  <div id="upper">
+    <section class="panel" id="sessions" aria-label="Sessions">
+      <div id="tools">
+        <input id="search" type="search" placeholder="Search sessions" aria-label="Search by name, folder, model or status" autocomplete="off" spellcheck="false">
+        <div id="filters" role="group" aria-label="Show only these statuses"></div>
+        <p id="count"></p>
+      </div>
+      <div class="scroll" id="list-scroll">
+        <div id="rows" role="listbox" aria-label="Sessions"></div>
+        <div class="empty" id="list-empty" hidden><p></p><button class="button" id="clear-filters" type="button">Clear search and filters</button></div>
+      </div>
+    </section>
+    <div class="edge edge-list" role="separator" tabindex="0" data-size="list" aria-orientation="vertical" aria-controls="sessions" aria-label="Width of the session list"></div>
+    <section class="panel" id="graph" aria-label="Session graph">
+      <svg id="ripples" aria-hidden="true" viewBox="0 0 900 600" preserveAspectRatio="xMidYMax slice"></svg>
+      <header><h2>Session graph</h2><button class="button" id="motion" type="button"></button></header>
+      <p class="later">Not built yet. This space will show running sessions, their subagents and who writes to whom.</p>
+    </section>
+    <div class="edge edge-details" role="separator" tabindex="0" data-size="details" aria-orientation="vertical" aria-controls="details" aria-label="Width of the details"></div>
+    <section class="panel" id="details" aria-label="Session details">
+      <div class="scroll" id="detail-scroll" tabindex="-1">
+        <p class="soft" id="detail-empty"></p>
+        <div id="detail-body" hidden>
+          <div>
+            <h2 id="d-name"></h2>
+            <div class="state-line" id="d-state"><div><span class="word"></span> <span id="d-reason"></span><br><span class="soft" id="d-since"></span></div></div>
+          </div>
+          <dl class="facts" id="d-facts"></dl>
+          <section class="block"><h3>Last prompt</h3><p class="text" id="d-prompt"></p></section>
+          <section class="block"><h3>Last reply</h3><p class="text" id="d-reply"></p></section>
+          <section class="block"><h3>Pull requests<span id="d-prs-count"></span></h3><ul class="stack" id="d-prs"></ul></section>
+          <section class="block"><h3>Subagents<span id="d-agents-count"></span></h3><ul class="stack" id="d-agents"></ul></section>
+          <section class="block"><h3>Messages<span id="d-messages-count"></span></h3><ul class="stack" id="d-messages"></ul></section>
+          <section class="block"><h3>Process</h3><dl class="facts" id="d-process"></dl></section>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div class="edge edge-bottom" role="separator" tabindex="0" data-size="bottom" aria-orientation="horizontal" aria-controls="lower" aria-label="Height of the lower part"></div>
+  <div id="lower">
+    <section class="panel" id="timeline" aria-label="Activity">
+      <header><h2>Activity</h2></header>
+      <p class="later">Not built yet. This space will show when each session was working in the last 24 hours.</p>
+    </section>
+    <div class="edge edge-timeline" role="separator" tabindex="0" data-size="timeline" aria-orientation="vertical" aria-controls="timeline" aria-label="Width of the activity part"></div>
+    <section class="panel" id="messages" aria-label="Messages between sessions">
+      <header><h2>Messages</h2><span class="soft" id="message-count"></span></header>
+      <div class="scroll" id="message-scroll">
+        <p class="empty" id="message-empty" hidden></p>
+        <ul id="message-rows"></ul>
+      </div>
+    </section>
+  </div>
+</main>
+
+<dialog id="help" aria-labelledby="help-title">
+  <h2 id="help-title">Keyboard shortcuts</h2>
+  <dl class="keys" id="keys"></dl>
+  <h3>Panels</h3>
+  <p>Drag a divider, or focus it with Tab and press the arrow keys. Hold Shift for larger steps. Double-click a divider to reset it.</p>
+  <h3>Reading only</h3>
+  <p>This page shows sessions. It cannot change or stop them.</p>
+  <form method="dialog"><button class="button">Close</button></form>
+</dialog>
+<dialog id="settings" aria-labelledby="settings-title">
+  <h2 id="settings-title">Settings</h2>
+  <p><label><input type="checkbox" id="pause-motion"> Pause motion</label></p>
+  <p class="soft" id="reduced-note" hidden>Your system asks for reduced motion, so nothing moves.</p>
+  <h3>Panels</h3>
+  <button class="button" id="reset-sizes" type="button">Reset panel sizes</button>
+  <h3>Machine</h3>
+  <ul class="plain" id="machine-more"></ul>
+  <h3>Claude Code versions in use</h3>
+  <p id="versions"></p>
+  <h3>Notices about the data</h3>
+  <ul class="plain" id="warnings"></ul>
+  <form method="dialog"><button class="button">Close</button></form>
+</dialog>
+
+<script id="core" nonce="__NONCE__">
+"use strict";
+// Pure functions without the DOM. tests/core.test.mjs extracts and runs this block.
+globalThis.ArrakeenCore = (() => {
+  const DASH = "\u2013";  // stands for every unknown value
+  const STATUSES = ["waiting", "working", "idle", "ended"];  // also the order in the list
+  const STATUS_WORDS = {working: "Working", waiting: "Waiting for input", idle: "Idle", ended: "Ended"};
+  const STALE_AFTER = 15000;
+  const CATCH_UP = 5000;  // a new connection may start with old data; the server then reads again
+  const MAX_DELAY = 30000;
+  const known = value => value !== null && value !== undefined;
+  const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+
+  // ----- connection -----
+
+  /** Wait before try number `attempt` (from 0): doubles up to 30 s, with random spread. */
+  function retryDelay(attempt, random = Math.random()) {
+    const full = Math.min(MAX_DELAY, 1000 * 2 ** attempt);
+    return Math.round(full * (0.5 + random / 2));
+  }
+
+  /** Split received text into complete events and the unfinished rest. */
+  function splitEvents(buffer) {
+    const parts = buffer.split("\n\n");
+    const rest = parts.pop();
+    const events = [];
+    for (const part of parts) {
+      const match = part.match(/^event: (.*)\ndata: (.*)$/);
+      if (match) events.push({name: match[1], data: JSON.parse(match[2])});
+    }
+    return {events, rest};
+  }
+
+  /**
+   * What to say about the connection.
+   * conn: {phase: demo|missing|refused|connecting|waiting|open, failures, collectedAt, problem,
+   *        retryAt, openedAt, hasData}
+   */
+  function connectionView(conn, now) {
+    const age = known(conn.collectedAt) ? Math.max(0, now - conn.collectedAt) : null;
+    const old = age !== null && conn.hasData
+      ? ` Showing data from ${clock(conn.collectedAt, now, true)}, ${duration(age)} old.` : "";
+    const view = (level, chip, banner = null, stale = conn.hasData) =>
+      ({level, chip, banner, stale, needsAccess: false, canRetry: false});
+    switch (conn.phase) {
+      case "demo":
+        return view("demo", "Demo data", null, false);
+      case "missing":
+        return {...view("bad", "No access", "This page has no access key." + old), needsAccess: true};
+      case "refused":
+        return {...view("bad", "Access refused", "The access key is no longer valid." + old), needsAccess: true};
+      case "waiting": {
+        const wait = Math.max(0, Math.ceil((conn.retryAt - now) / 1000));
+        return {...view("bad", "Disconnected", `${conn.problem || "No connection to Arrakeen."}${old} Next try in ${wait}s.`),
+                canRetry: true};
+      }
+      case "connecting":
+        return conn.failures
+          // The button stays, so it does not lose the focus and the page does not jump with every try.
+          ? {...view("bad", "Disconnected", `${conn.problem || "No connection to Arrakeen."}${old} Trying now.`), canRetry: true}
+          : view("busy", "Connecting");
+    }
+    const stale = age !== null && age > STALE_AFTER;
+    if (conn.problem) {
+      return view("bad", "Connected, no new data", `Arrakeen cannot read the sessions: ${conn.problem}.${old}`, stale);
+    }
+    if (age === null) return view("busy", "Connected, reading sessions", null, false);
+    if (stale && now - conn.openedAt < CATCH_UP) return view("busy", "Connected, updating", null, true);
+    if (stale) return view("bad", "Connected, no new data", "Connected, but no new data arrives." + old, true);
+    return view("ok", "Connected", null, false);
+  }
+
+  // ----- list -----
+
+  function modelLabel(model) {
+    if (!known(model)) return DASH;
+    const match = model.match(/^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?=$|-\d{8}|\[)/);
+    if (!match) return model;
+    const [, family, major, minor] = match;
+    return `${family[0].toUpperCase()}${family.slice(1)} ${major}${minor ? "." + minor : ""}`;
+  }
+
+  const fold = text => String(text).normalize("NFKC").toLowerCase();
+
+  function matches(session, query) {
+    const text = fold([session.name, session.cwd, session.model, session.model && modelLabel(session.model),
+                       STATUS_WORDS[session.status]].filter(known).join("\n"));
+    return fold(query).split(/\s+/).every(word => text.includes(word));
+  }
+
+  /** Counts follow the search but not the status filter, so they say what a filter would show. */
+  function filterSessions(sessions, query, statuses) {
+    const found = sessions.filter(session => matches(session, query));
+    const counts = Object.fromEntries(STATUSES.map(s => [s, 0]));
+    for (const session of found) counts[session.status]++;
+    const visible = found.filter(session => !statuses.size || statuses.has(session.status));
+    return {counts, visible: sortSessions(visible)};
+  }
+
+  /** By status, then the latest change first. This order moves only when a status changes. */
+  function sortSessions(sessions) {
+    return [...sessions].sort((a, b) =>
+      STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status)
+      || (b.statusSince ?? 0) - (a.statusSince ?? 0)
+      || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+
+  /** The id `step` places away. Without a current one: the first or the last. */
+  function neighbour(ids, current, step) {
+    if (!ids.length) return null;
+    const index = ids.indexOf(current);
+    if (index < 0) return step > 0 ? ids[0] : ids.at(-1);
+    return ids[clamp(index + step, 0, ids.length - 1)];
+  }
+
+  const agentKey = agent => JSON.stringify([agent.sessionId, agent.id]);
+
+  // ----- formatting -----
+
+  function duration(ms) {
+    if (!known(ms)) return DASH;
+    const s = Math.floor(Math.max(0, ms) / 1000), m = Math.floor(s / 60), h = Math.floor(m / 60);
+    if (s < 60) return `${s}s`;
+    if (m < 60) return `${m}m ${s % 60}s`;
+    if (h < 24) return `${h}h ${m % 60}m`;
+    return `${Math.floor(h / 24)}d ${h % 24}h`;
+  }
+
+  /** Time since `at`, in one unit: for narrow places. */
+  function shortAge(at, now) {
+    return known(at) ? duration(now - at).split(" ")[0] : DASH;
+  }
+
+  function since(at, now) {
+    return known(at) ? duration(now - at) : DASH;
+  }
+
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  /** Local time, with the date when it is another day. */
+  function clock(at, now, seconds = false) {
+    if (!known(at)) return DASH;
+    const date = new Date(at), two = n => String(n).padStart(2, "0");
+    const time = `${two(date.getHours())}:${two(date.getMinutes())}${seconds ? ":" + two(date.getSeconds()) : ""}`;
+    return date.toDateString() === new Date(now).toDateString() ? time
+      : `${date.getDate()} ${MONTHS[date.getMonth()]} ${time}`;
+  }
+
+  function tokens(n) {
+    if (!known(n)) return DASH;
+    if (n < 1000) return String(n);
+    if (n < 99950) return `${(n / 1000).toFixed(1)}k`;
+    return n < 999500 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(2)}M`;
+  }
+
+  function bytes(n) {
+    if (!known(n)) return DASH;
+    const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+    let unit = 0;
+    while (unit < units.length - 1 && n >= 999.5) { n /= 1024; unit++; }
+    return `${unit && n < 9.95 ? n.toFixed(1) : Math.round(n)} ${units[unit]}`;
+  }
+
+  function percent(n) {
+    if (!known(n)) return DASH;
+    return n > 0 && n < 1 ? "<1%" : `${Math.round(n)}%`;
+  }
+
+  /** 0 to 1, or null when a part is unknown. */
+  function share(used, total) {
+    return known(used) && known(total) && total > 0 ? clamp(used / total, 0, 1) : null;
+  }
+
+  /** Cut a path from the left, at a folder border where possible, until `fits` accepts it. */
+  function shortenLeft(path, fits) {
+    if (!known(path)) return DASH;
+    if (fits(path)) return path;
+    for (let i = path.indexOf("/", 1); i > 0 && i < path.length - 1; i = path.indexOf("/", i + 1)) {
+      if (fits("\u2026" + path.slice(i))) return "\u2026" + path.slice(i);
+    }
+    const letters = Array.from(path.slice(path.replace(/\/$/, "").lastIndexOf("/") + 1));
+    while (letters.length > 1 && !fits("\u2026" + letters.join(""))) letters.shift();
+    return "\u2026" + letters.join("");
+  }
+
+  /** The address when it is a proper https link, else null. */
+  function safeUrl(text) {
+    try {
+      const url = new URL(text);
+      return url.protocol === "https:" ? url.href : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // ----- keyboard -----
+
+  const SHORTCUTS = [
+    ["/", "search", "Search"], ["j", "next", "Next session"], ["k", "previous", "Previous session"],
+    ["Enter", "select", "Show details of the session"], ["Escape", "clear", "Clear the search, then the selection"],
+    [" ", "motion", "Pause or resume motion"], ["?", "help", "Show this help"],
+  ];
+  /** event: a keydown. place: "field" while typing, "control" on a button or link, else "page". */
+  function shortcut(event, place) {
+    if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return null;
+    const action = SHORTCUTS.find(([key]) => key === event.key)?.[1] ?? null;
+    if (place === "field") return action === "clear" ? action : null;
+    if (place === "control" && (action === "select" || action === "motion")) return null;
+    return action;
+  }
+
+  // ----- panel sizes -----
+
+  const DIVIDER = 7;
+  const DEFAULT_SIZES = {list: 304, details: 372, bottom: 236, timeline: 560};
+  const MIN = {list: 200, canvas: 250, details: 240, upper: 200, bottom: 110, timeline: 220, messages: 260};
+
+  /** Saved sizes, with defaults for everything missing or unusable. */
+  function parseSizes(text) {
+    let saved = null;
+    try { saved = JSON.parse(text); } catch { /* use the defaults */ }
+    return Object.fromEntries(Object.entries(DEFAULT_SIZES).map(([key, size]) =>
+      [key, Number.isFinite(saved?.[key]) ? saved[key] : size]));
+  }
+
+  /** The sizes that fit into width x height, starting from the wanted ones. */
+  function fitSizes(wanted, width, height) {
+    let list = Math.max(MIN.list, wanted.list), details = Math.max(MIN.details, wanted.details);
+    let over = list + details + MIN.canvas + 2 * DIVIDER - width;
+    if (over > 0) {
+      const cut = Math.min(over, details - MIN.details);
+      details -= cut;
+      list = Math.max(MIN.list, list - (over - cut));
+    }
+    return {
+      list, details,
+      bottom: Math.max(MIN.bottom, Math.min(wanted.bottom, height - MIN.upper - DIVIDER)),
+      timeline: Math.max(MIN.timeline, Math.min(wanted.timeline, width - MIN.messages - DIVIDER)),
+    };
+  }
+
+  /** [smallest, largest] for one divider while the other panels keep their size. */
+  function sizeLimits(key, sizes, width, height) {
+    const largest = {
+      list: width - 2 * DIVIDER - MIN.canvas - sizes.details,
+      details: width - 2 * DIVIDER - MIN.canvas - sizes.list,
+      bottom: height - DIVIDER - MIN.upper,
+      timeline: width - DIVIDER - MIN.messages,
+    }[key];
+    return [MIN[key], Math.max(MIN[key], largest)];
+  }
+
+  /**
+   * The wanted sizes after moving one divider. The list and the details share one row, so both take
+   * what is on screen; the others keep their wish for when the window grows again.
+   */
+  function movedSizes(wanted, fitted, key, size) {
+    const row = key === "list" || key === "details" ? {list: fitted.list, details: fitted.details} : {};
+    return {...wanted, ...row, [key]: size};
+  }
+
+  /** The middle one of the distances. Used to scroll with most rows, not with the one that moved. */
+  function middle(distances) {
+    return distances.length ? [...distances].sort((a, b) => a - b)[distances.length >> 1] : 0;
+  }
+
+  // ----- demo -----
+
+  /** An invented snapshot in the format of docs/DATA.md. It depends only on the time. */
+  function demoSnapshot(now) {
+    const S = 1000, MIN_ = 60 * S, H = 60 * MIN_, GB = 1024 ** 3;
+    const wave = (period, low, high, shift = 0) =>
+      low + (high - low) * (0.5 + 0.5 * Math.sin(now / (period * S) + shift));
+    // Alternates between two states; returns whether the first holds, and since when.
+    const cycle = (first, second, shift = 0) => {
+      const at = (now + shift * S) % ((first + second) * S), on = at < first * S;
+      return {on, since: now - (on ? at : at - first * S)};
+    };
+    const session = (id, name, fields) => ({
+      id, pid: null, name, kind: "interactive", status: "idle", statusDetail: null, statusSince: null,
+      model: "claude-opus-5-6", cwd: null, contextTokens: null, outputTokens60m: 0, tool: null,
+      lastPrompt: null, lastReply: null, prs: [], cpuPct: null, memBytes: null, startedAt: null,
+      lastActivityAt: null, version: "2.1.358", ...fields});
+    const steps = [["Bash", "npm test -- --watch=false"], ["Edit", "src/routes/orders.ts"],
+                   ["Grep", "createOrder"], ["Read", "docs/api.md"]];
+    const slot = Math.floor(now / (17 * S));
+    const [toolName, toolText] = steps[slot % steps.length];
+    const docs = cycle(70, 50), ask = cycle(45, 60, 20);
+
+    const sessions = [
+      session("demo-1", "orders-api", {
+        pid: 41001, status: "working", statusSince: now - (4 * MIN_ + now % (9 * MIN_)), cwd: "/work/shop/orders-api",
+        contextTokens: 148200 + Math.floor(now / S) % 600 * 35, outputTokens60m: 38400 + Math.floor(now / S) % 600 * 12,
+        tool: {name: toolName, summary: toolText, startedAt: slot * 17 * S},
+        lastPrompt: "Add idempotency keys to POST /orders. Keep the old clients working.",
+        lastReply: "The key is stored with the order now. I am running the full test suite before I touch the retry path.",
+        prs: [{repo: "example/orders-api", number: 214, url: "https://github.com/example/orders-api/pull/214"},
+              {repo: "example/orders-api", number: 209, url: "https://github.com/example/orders-api/pull/209"}],
+        cpuPct: wave(7, 12, 168), memBytes: 1.4 * GB, startedAt: now - 3 * H, lastActivityAt: now - now % (6 * S)}),
+      session("demo-2", "Checkout redesign: move address, delivery and payment into one page without losing saved carts", {
+        pid: 41002, kind: "bg", status: "working", statusSince: now - (41 * MIN_ + now % (5 * MIN_)), model: "claude-sonnet-5-20260801",
+        cwd: "/work/shop/clients/web/packages/storefront/features/checkout-with-a-long-folder-name",
+        contextTokens: 91300, outputTokens60m: 72150,
+        tool: {name: "Agent", summary: "Compare the three form layouts", startedAt: now - (2 * MIN_ + now % (5 * MIN_))},
+        lastPrompt: "Build all three layouts from the sketch and compare them on a small phone.",
+        lastReply: "Two layouts are ready. The third one waits for the address component.",
+        cpuPct: wave(5, 3, 44, 1), memBytes: 0.9 * GB, startedAt: now - 7 * H, lastActivityAt: now - now % (11 * S)}),
+      session("demo-3", "invoice-export", {
+        pid: 41003, status: "waiting", statusDetail: "permission prompt", statusSince: now - (6 * MIN_ + now % (20 * MIN_)),
+        cwd: "/work/billing/export", contextTokens: 64100, outputTokens60m: 9120,
+        tool: {name: "Bash", summary: "python3 migrate.py --apply", startedAt: now - (6 * MIN_ + now % (20 * MIN_))},
+        lastPrompt: "Run the migration on the staging copy.", lastReply: "The dry run is clean. I need your permission for the real run.",
+        cpuPct: 0, memBytes: 0.6 * GB, startedAt: now - 2 * H, lastActivityAt: now - 6 * MIN_}),
+      session("demo-4", "release-notes", {
+        pid: 41004, status: ask.on ? "waiting" : "working", statusDetail: ask.on ? "input needed" : null, statusSince: ask.since,
+        model: "claude-haiku-5", cwd: "/work/site/notes", contextTokens: 22800, outputTokens60m: 4310,
+        lastPrompt: "Write the notes for the next release.", lastReply: "Should the notes name the removed settings?",
+        cpuPct: ask.on ? 0 : wave(3, 5, 30), memBytes: 0.4 * GB, startedAt: now - 50 * MIN_, lastActivityAt: ask.since}),
+      session("demo-5", "결제 오류 조사", {
+        pid: 41005, status: docs.on ? "working" : "idle", statusSince: docs.since, cwd: "/work/데모/결제-서비스",
+        contextTokens: 187000, outputTokens60m: 15870,
+        tool: docs.on ? {name: "WebFetch", summary: "https://example.com/docs/payments", startedAt: docs.since + 5 * S} : null,
+        lastPrompt: "어제부터 결제가 가끔 두 번 처리됩니다. 원인을 찾아 주세요.",
+        lastReply: "재시도 요청에 같은 키가 붙지 않습니다. 로그에서 세 건을 확인했습니다.",
+        cpuPct: docs.on ? 21 : 1, memBytes: 0.7 * GB, startedAt: now - 26 * H, lastActivityAt: docs.since}),
+      session("demo-6", "مراجعة الترجمة", {
+        pid: 41006, statusSince: now - 95 * MIN_, model: "claude-sonnet-5", cwd: "/work/site/locales/ar", contextTokens: 41000,
+        lastPrompt: "راجع ترجمة صفحة الدفع.", lastReply: "راجعت الصفحة وصححت ثلاث جمل.",
+        cpuPct: 0.4, memBytes: 0.3 * GB, startedAt: now - 5 * H, lastActivityAt: now - 95 * MIN_}),
+      session("demo-7", '<img src=x onerror="alert(1)">', {
+        pid: 41007, statusSince: now - 3 * H, cwd: "/work/<b>not-bold</b>/&amp;", contextTokens: 8200,
+        lastPrompt: "<" + "script>alert('this is only text')</" + "script>", lastReply: "[link](javascript:alert(1)) stays plain text.",
+        prs: [{repo: "example/unsafe-link", number: 1, url: "javascript:alert(1)"}],
+        cpuPct: 0, memBytes: 0.2 * GB, startedAt: now - 9 * H, lastActivityAt: now - 3 * H}),
+      session("demo-8", null, {model: null, kind: null, version: null, outputTokens60m: null}),
+      session("demo-9", "flaky-login-test", {
+        status: "ended", statusSince: now - 4 * H, cwd: "/work/shop/web", contextTokens: 120400,
+        lastPrompt: "Find out why the login test fails once in twenty runs.", lastReply: "Fixed: the test did not wait for the session cookie.",
+        prs: [{repo: "example/web", number: 88, url: "https://github.com/example/web/pull/88"}],
+        startedAt: now - 8 * H, lastActivityAt: now - 4 * H}),
+      session("demo-10", "load-test-plan", {
+        status: "ended", statusSince: now - 15 * H, model: "claude-opus-5-5", cwd: "/work/ops", contextTokens: 33000,
+        lastPrompt: "Plan a load test for the order service.", lastReply: "The plan is in docs/load-test.md.",
+        startedAt: now - 17 * H, lastActivityAt: now - 15 * H}),
+    ];
+
+    const drift = now % (6 * MIN_);  // so that the times of the subagents move on
+    const agent = (id, sessionId, name, type, status, start, last, workflow = null) =>
+      ({id, sessionId, name, type, status, startedAt: start === null ? null : now - start - drift,
+        lastActivityAt: last === null ? null : now - last - (status === "running" ? 0 : drift), workflow});
+    const later = cycle(80, 40, 10);
+    const subagents = [
+      agent("a1", "demo-1", "Check the retry path", "Explore", "running", 3 * MIN_, 4 * S),
+      agent("a2", "demo-1", "Read the client code", "Explore", "done", 22 * MIN_, 14 * MIN_),
+      agent("a1", "demo-2", "Layout one", "general-purpose", "done", 38 * MIN_, 21 * MIN_, "compare-layouts"),
+      agent("a3", "demo-2", "Layout two", "general-purpose", later.on ? "running" : "done", 30 * MIN_, 2 * S, "compare-layouts"),
+      agent("a4", "demo-2", "Layout three, with the address component that is shared by the shop and the account pages", "general-purpose", "running", 12 * MIN_, 9 * S, "compare-layouts"),
+      agent("a5", "demo-5", "로그 확인", "general-purpose", "stopped", 50 * MIN_, 44 * MIN_),
+      agent("a6", "demo-7", null, null, "unknown", null, 30 * MIN_),
+    ];
+
+    const talk = [
+      ["demo-1", "demo-2", "POST /orders accepts an Idempotency-Key header now. Please send one from the checkout."],
+      ["demo-2", "demo-1", "Thanks. Is the key required, or can old carts go without it?"],
+      ["demo-1", "demo-2", "Optional. Without a key everything works as before."],
+      ["demo-5", "demo-1", "주문 재시도에도 같은 키를 써야 합니다. 로그에 중복 주문이 세 건 있습니다."],
+      ["demo-3", "demo-4", "The export has a new column named tax_region. Please add it to the notes.\n\nThe old column stays until the next major release. Reports that read it keep working, but they show a warning at the top of the page, and the warning links to the migration guide."],
+      ["demo-7", "demo-1", '<img src=x onerror="alert(1)"> is shown as text.'],
+      [null, "demo-4", "A message from a session that is not known here."],
+    ];
+    const every = 25 * S, newest = Math.floor(now / every);
+    const names = Object.fromEntries(sessions.map(s => [s.id, s.name]));
+    const messages = [];
+    for (let n = newest - 17; n <= newest; n++) {
+      const [from, to, text] = talk[n % talk.length];
+      messages.push({id: `msg-${n}`, at: n * every, from, to, fromName: names[from] ?? null, toName: names[to] ?? null, text});
+    }
+
+    const activity = {};
+    sessions.forEach((s, i) => {
+      if (s.startedAt === null) return;
+      const bars = [], tools = [], end = s.lastActivityAt ?? now;
+      for (let at = s.startedAt + i * MIN_; at < end; at += (35 + 13 * i % 40) * MIN_) {
+        const stop = Math.min(end, at + (8 + 7 * i % 20) * MIN_);
+        bars.push([at, stop]);
+        if (stop - at > 5 * MIN_) tools.push({name: "Bash", start: at + 2 * MIN_, end: at + 4 * MIN_});
+      }
+      if (s.status === "working" && s.statusSince !== null) bars.push([s.statusSince, now]);
+      activity[s.id] = {bars, tools};
+    });
+
+    const cpu = wave(9, 18, 46);
+    return {
+      v: 1, generatedAt: now, claudeVersions: ["2.1.358"],
+      machine: {cpuPct: cpu, cores: 16, load: [wave(9, 2.4, 6.1), 3.8, 3.2],
+                mem: {total: 64 * GB, used: wave(40, 22, 25) * GB, available: 38 * GB},
+                swap: {total: 8 * GB, used: 0.4 * GB},
+                disk: [{path: "/", total: 512 * GB, used: 331 * GB}, {path: "/work", total: 2048 * GB, used: 760 * GB}]},
+      sessions, subagents, messages, activity,
+      warnings: ["This is invented data. Nothing here was read from this machine."],
+    };
+  }
+
+  return {DASH, STATUSES, STATUS_WORDS, SHORTCUTS, DEFAULT_SIZES, retryDelay, splitEvents, connectionView,
+          modelLabel, filterSessions, sortSessions, neighbour, agentKey, duration, shortAge, since, clock,
+          tokens, bytes, percent, share, shortenLeft, safeUrl, shortcut, parseSizes, fitSizes, sizeLimits,
+          movedSizes, middle,
+          clamp, demoSnapshot};
+})();
+</script>
+
 <script nonce="__NONCE__">
 "use strict";
-const SILENCE = 20000;  // heartbeats come every 5 s
-const RETRY = 2000;
-const STALE = 15000;
-let stream = null;  // AbortController of the current connection
-let problem = null, stale = false;
+const core = globalThis.ArrakeenCore;
+const {DASH} = core;
+const $ = id => document.getElementById(id);
+const SILENCE = 20000;        // heartbeats come every 5 s; without any, the connection is dead
+const STEADY = 10000;         // a connection that lasted this long resets the backoff
+const MAX_MESSAGES = 200;     // rows in the message list
 
-function show(id, text) {
-  document.getElementById(id).textContent = text;
+const storage = open => ({  // storage can be blocked: the page works without it
+  get(key) { try { return open().getItem(key); } catch { return null; } },
+  set(key, value) { try { open().setItem(key, value); } catch { /* not kept */ } },
+});
+const saved = storage(() => localStorage);
+const tab = storage(() => sessionStorage);
+
+// ---------- state: everything the render functions read ----------
+
+const state = {
+  snapshot: null,
+  conn: {phase: "connecting", failures: 0, collectedAt: null, problem: null, retryAt: 0, openedAt: 0, hasData: false},
+  query: "",
+  statuses: new Set(),   // status filter; empty shows all
+  visible: [],           // ids in the list, in order
+  cursorId: null,        // row that j/k move
+  selectedId: null,
+  expanded: new Set(),   // long messages shown in full
+  paused: saved.get("arrakeen.paused") === "1",
+  reduced: matchMedia("(prefers-reduced-motion: reduce)"),
+  sizes: core.parseSizes(saved.get("arrakeen.sizes")),  // wanted; core.fitSizes makes them fit
+};
+
+/** Also for the graph and the timeline: nothing may move when this is false. */
+function motionAllowed() {
+  return !state.paused && !state.reduced.matches && !document.hidden;
 }
+
+function render() {
+  const now = Date.now();
+  renderTitle();
+  if (document.hidden) return;  // rendered again when the page is visible
+  renderConnection(now);
+  renderMachine();
+  renderMotion();
+  renderList(now);
+  renderGraph(now);
+  renderDetails(now);
+  renderTimeline(now);
+  renderMessages(now);
+  renderSettings();
+  fitFolders();
+}
+
+// ---------- DOM helpers: they touch only what changed, so focus and text selection survive ----------
+
+function make(tag, className = "", text = null) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== null) node.textContent = text;
+  return node;
+}
+
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+function setAttr(node, name, value) {
+  if (value === null) node.removeAttribute(name);
+  else if (node.getAttribute(name) !== String(value)) node.setAttribute(name, value);
+}
+
+function setHidden(node, hidden) {
+  if (node.hidden !== hidden) node.hidden = hidden;
+}
+
+/**
+ * Make the children of `box` match `items`, reusing the element of each key.
+ * create(item) returns an element; update(element, item) fills it.
+ */
+function syncList(box, items, keyOf, create, update) {
+  const old = box.rowsByKey ?? new Map();
+  const rows = new Map();
+  for (const item of items) {
+    const key = keyOf(item);
+    const row = old.get(key) ?? create(item);
+    rows.set(key, row);
+    update(row, item);
+  }
+  box.rowsByKey = rows;
+  for (const [key, row] of old) if (!rows.has(key)) row.remove();
+  // Moving an element drops its focus and text selection, so that row stays and others move around it.
+  const selection = getSelection();
+  const holds = node => node && box.contains(node) && [...rows.values()].find(row => row.contains(node));
+  const anchor = holds(selection.isCollapsed ? null : selection.anchorNode) || holds(document.activeElement);
+  const order = [...rows.values()];
+  let place = box.firstChild;
+  for (const [index, row] of order.entries()) {
+    if (row === anchor) {
+      while (place !== anchor) { const next = place.nextSibling; box.append(place); place = next; }
+    } else if (place && place !== anchor && place !== row && order[index + 1] !== place && place.nextSibling === row) {
+      const next = place.nextSibling;  // `place` belongs further down: move one row, not all others
+      box.append(place);
+      place = next;
+    }
+    if (row === place) place = place.nextSibling;
+    else box.insertBefore(row, place);
+  }
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+function svg(tag, attributes) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  return node;
+}
+
+const WAVE = y => `M-8 ${y}q2 -2.4 4 0t4 0 4 0 4 0 4 0 4 0 4 0`;
+const MARKS = {  // one shape per status
+  working: [["wave", WAVE(3.5)], ["wave", WAVE(8)], ["wave", WAVE(12.5)]],
+  waiting: [["solid", "M8 1.2L14.8 8L8 14.8L1.2 8Z"], ["cut", "M8 4.8V8.6M8 11.1V11.2"]],
+  idle: [["", "M8 3a5 5 0 1 0 0 10a5 5 0 1 0 0-10"]],
+  ended: [["", "M4 8H12"]],
+  running: [["", "M5 3.5L12 8L5 12.5Z"]],
+  done: [["", "M3 8.5L6.5 12L13 4.5"]],
+  stopped: [["", "M4 4L12 12M12 4L4 12"]],
+  unknown: [["", "M5.5 6a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1.8-1.1 1.6M8 12.7V12.8"]],
+};
+function setMark(node, status) {
+  if (node.dataset.status === status) return;
+  node.dataset.status = status;
+  node.replaceChildren(...MARKS[status].map(([name, d]) => svg("path", {class: name, d})));
+}
+const newMark = () => svg("svg", {class: "mark", viewBox: "0 0 16 16", "aria-hidden": "true"});
+
+function setFolder(node, path) {
+  setAttr(node, "title", path);
+  node.path = path;
+}
+const ruler = document.createElement("canvas").getContext("2d");
+/** Shorten all folders to their current width. Widths are read first, then texts are written. */
+function fitFolders() {
+  const nodes = [...document.querySelectorAll(".folder")].map(node => [node, node.clientWidth]);
+  for (const [node, width] of nodes) {
+    const key = `${width} ${node.path}`;
+    if (!width || node.fitted === key) continue;
+    node.fitted = key;
+    const style = getComputedStyle(node);  // style.font is empty because of the tabular numerals
+    ruler.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    setText(node, core.shortenLeft(node.path, text => ruler.measureText(text).width <= width - 1));
+  }
+}
+
+const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const sessionById = id => state.snapshot?.sessions.find(session => session.id === id);
+
+// ---------- top bar ----------
+
+function renderTitle() {
+  const waiting = state.snapshot?.sessions.filter(session => session.status === "waiting").length;
+  const title = waiting ? `(${waiting} waiting) Arrakeen` : "Arrakeen";
+  if (document.title !== title) document.title = title;
+}
+
+function renderConnection(now) {
+  const view = core.connectionView(state.conn, now);
+  setText($("chip"), view.chip);
+  setAttr($("chip"), "data-level", view.level);
+  setHidden($("banner"), !view.banner);
+  setText($("banner-text"), view.banner ?? "");
+  setHidden($("banner-access"), !view.needsAccess);
+  setHidden($("retry"), !view.canRetry);
+  document.body.classList.toggle("stale", view.stale);
+  // Read aloud only when the state changes, not with every second of the countdown.
+  setText($("announce"), view.chip + (view.stale ? ", the data is old" : ""));
+}
+
+/** The fullest disk matters most in the top bar; settings list all. */
+function machineItems(machine) {
+  const {mem, swap, disk, load, cores} = machine;
+  const ofTotal = part => `${core.bytes(part.used)} of ${core.bytes(part.total)}`;
+  const fullest = [...disk].sort((a, b) => core.share(b.used, b.total) - core.share(a.used, a.total))[0]
+    ?? {path: "", used: null, total: null};
+  const loads = load.map(n => n === null ? DASH : n.toFixed(1));
+  const top = [
+    {name: "CPU", value: core.percent(machine.cpuPct), extra: cores ? `of ${cores} cores` : "", share: core.share(machine.cpuPct, 100)},
+    {name: "Load", value: loads[0], extra: `${loads[1]} ${loads[2]}`, share: core.share(load[0], cores),
+     title: "Average over 1, 5 and 15 minutes. The bar is full when the load equals the number of cores."},
+    {name: "Memory", value: core.bytes(mem.used), extra: `of ${core.bytes(mem.total)}`, share: core.share(mem.used, mem.total)},
+    {name: "Disk", value: core.bytes(fullest.used), extra: `of ${core.bytes(fullest.total)}`, share: core.share(fullest.used, fullest.total),
+     title: fullest.path ? `The fullest disk: ${fullest.path}` : null},
+  ];
+  const all = [`CPU ${core.percent(machine.cpuPct)} of ${cores ?? DASH} cores`, `Load ${loads.join(", ")} over 1, 5 and 15 minutes`,
+               `Memory ${ofTotal(mem)}, ${core.bytes(mem.available)} available`, `Swap ${ofTotal(swap)}`,
+               ...disk.map(d => `Disk ${d.path}: ${ofTotal(d)}`)];
+  return {top, all};
+}
+
+const NO_MACHINE = {cpuPct: null, cores: null, load: [null, null, null], mem: {used: null, total: null, available: null},
+                    swap: {used: null, total: null}, disk: []};
+
+function renderMachine() {
+  syncList($("machine"), machineItems(state.snapshot?.machine ?? NO_MACHINE).top, item => item.name, item => {
+    const box = make("div", "gauge");
+    const value = make("dd");
+    box.value = make("span");
+    box.extra = make("span", "extra");
+    value.append(box.value, " ", box.extra);
+    const track = make("span", "track");
+    track.setAttribute("aria-hidden", "true");
+    box.fill = make("span", "fill");
+    track.append(box.fill);
+    box.append(make("dt", "", item.name), value, track);
+    return box;
+  }, (box, item) => {
+    setText(box.value, item.value);
+    setText(box.extra, item.extra);
+    setAttr(box, "title", item.title || `${item.name} ${item.value} ${item.extra}`);
+    box.fill.style.width = `${(item.share ?? 0) * 100}%`;
+  });
+  const notices = state.snapshot?.warnings.length ?? 0;
+  setHidden($("open-notices"), !notices);
+  setText($("open-notices"), count(notices, "notice"));
+}
+
+function renderMotion() {
+  document.body.classList.toggle("motion", motionAllowed());
+  setText($("motion"), state.reduced.matches ? "Motion is off" : state.paused ? "Resume motion" : "Pause motion");
+  setAttr($("motion"), "title", state.reduced.matches ? "Your system asks for reduced motion" : "Space");
+  $("motion").disabled = state.reduced.matches;
+}
+
+// ---------- session list ----------
+
+for (const status of core.STATUSES) {
+  const button = make("button", `filter is-${status}`);
+  button.type = "button";
+  if (status === "ended") button.title = "Active in the last 24 hours";
+  const mark = newMark();
+  setMark(mark, status);
+  button.number = make("b");
+  button.append(mark, button.number, make("span", "", status === "waiting" ? "Waiting" : core.STATUS_WORDS[status]));
+  button.addEventListener("click", () => {
+    if (!state.statuses.delete(status)) state.statuses.add(status);
+    $("list-scroll").scrollTop = 0;
+    render();
+  });
+  button.status = status;
+  $("filters").append(button);
+}
+
+function renderList(now) {
+  const all = state.snapshot?.sessions ?? [];
+  const {counts, visible} = core.filterSessions(all, state.query, state.statuses);
+  for (const button of $("filters").children) {
+    setText(button.number, state.snapshot ? String(counts[button.status]) : DASH);
+    setAttr(button, "aria-pressed", state.statuses.has(button.status));
+  }
+  const filtered = Boolean(state.query.trim() || state.statuses.size);
+  setText($("count"), !state.snapshot ? "" : filtered ? `${visible.length} of ${count(all.length, "session")}`
+    : count(all.length, "session"));
+
+  const before = state.visible;
+  const hadFocus = document.activeElement?.classList.contains("row");
+  state.visible = visible.map(session => session.id);
+  if (!state.visible.includes(state.cursorId)) {  // the row went away: continue at its old place
+    const index = before.indexOf(state.cursorId);
+    state.cursorId = index < 0 ? null : state.visible[Math.min(index, state.visible.length - 1)] ?? null;
+  }
+  const tabStop = state.cursorId ?? state.visible[0];
+  const update = () => syncList($("rows"), visible, session => session.id, newRow, (row, session) => {
+    updateRow(row, session, now);
+    setAttr(row, "tabindex", session.id === tabStop ? 0 : -1);
+    setAttr(row, "aria-selected", session.id === state.selectedId);
+  });
+  if (before.join() === state.visible.join()) update();
+  else keepListPlace(update);
+  if (hadFocus && !document.activeElement?.classList.contains("row")) focusRow(state.cursorId);
+
+  setHidden($("list-empty"), visible.length > 0);
+  setText($("list-empty").firstElementChild, !state.snapshot ? "No data yet."
+    : filtered ? "No session matches." : "No sessions in the last 24 hours. Start Claude Code in a terminal and it appears here.");
+  setHidden($("clear-filters"), !(state.snapshot && filtered));
+}
+
+/** The browser would follow a single row, also when that one moves to the other end of the list. */
+function keepListPlace(change) {
+  const box = $("list-scroll"), {scrollTop, clientHeight} = box;
+  if (!scrollTop) return change();  // at the top, new rows may appear
+  const base = $("rows").offsetTop + scrollTop;
+  const seen = [...$("rows").children].map(row => [row, row.offsetTop])
+    .filter(([row, y]) => y + row.offsetHeight > base && y < base + clientHeight);
+  change();
+  box.scrollTop = scrollTop + core.middle(seen.filter(([row]) => row.isConnected).map(([row, y]) => row.offsetTop - y));
+}
+
+function newRow(session) {
+  const row = make("div");
+  row.setAttribute("role", "option");
+  row.sessionId = session.id;
+  row.mark = newMark();
+  row.name = make("div", "name one-line");
+  row.age = make("div", "side");
+  const sub = make("div", "sub one-line");
+  row.word = make("span", "word");
+  row.doing = make("span", "soft");
+  sub.append(row.word, " ", row.doing);
+  row.model = make("div", "side one-line");
+  row.folder = make("div", "folder");
+  row.folder.dir = "ltr";
+  row.append(row.mark, row.name, row.age, sub, row.folder, row.model);
+  return row;
+}
+
+function updateRow(row, session, now) {
+  setAttr(row, "class", `row is-${session.status}`);
+  setMark(row.mark, session.status);
+  setText(row.name, session.name ?? DASH);
+  setAttr(row.name, "title", session.name);
+  setText(row.age, core.shortAge(session.statusSince, now));
+  setAttr(row.age, "title", `${core.STATUS_WORDS[session.status]} since ${core.clock(session.statusSince, now)}`);
+  setText(row.word, core.STATUS_WORDS[session.status]);
+  // "input needed" would only repeat the status word.
+  setText(row.doing, (session.statusDetail === "input needed" ? null : session.statusDetail) ?? session.tool?.name ?? "");
+  setText(row.model, core.modelLabel(session.model));
+  setAttr(row.model, "title", session.model);
+  setFolder(row.folder, session.cwd);
+}
+
+function focusRow(id) {
+  const row = $("rows").rowsByKey?.get(id);
+  if (!row) return;
+  for (const other of $("rows").children) setAttr(other, "tabindex", other === row ? 0 : -1);
+  state.cursorId = id;
+  row.focus({preventScroll: true});
+  row.scrollIntoView({block: "nearest"});
+}
+
+function select(id) {
+  state.selectedId = id;
+  if (id !== null) state.cursorId = id;
+  $("detail-scroll").scrollTop = 0;
+  render();
+  $("rows").rowsByKey?.get(id)?.scrollIntoView({block: "nearest"});
+}
+
+function clearFilters() {
+  state.query = $("search").value = "";
+  state.statuses.clear();
+  render();
+}
+
+$("search").addEventListener("input", event => {
+  state.query = event.target.value;
+  $("list-scroll").scrollTop = 0;
+  render();
+});
+$("search").addEventListener("keydown", event => {
+  if (event.isComposing || !["Enter", "ArrowDown"].includes(event.key)) return;
+  event.preventDefault();
+  focusRow(state.visible[0]);
+});
+$("clear-filters").addEventListener("click", () => { clearFilters(); $("search").focus(); });
+$("rows").addEventListener("click", event => {
+  const row = event.target.closest(".row");
+  if (row && getSelection().isCollapsed) select(row.sessionId);  // not after marking text
+});
+$("rows").addEventListener("focusin", event => {
+  const row = event.target.closest(".row");
+  if (row) state.cursorId = row.sessionId;
+});
+$("rows").addEventListener("keydown", event => {
+  if (event.ctrlKey || event.altKey || event.metaKey) return;
+  const step = {ArrowDown: 1, ArrowUp: -1, Home: -Infinity, End: Infinity}[event.key];
+  if (!step) return;
+  event.preventDefault();
+  focusRow(core.neighbour(state.visible, state.cursorId, step));
+});
+
+// ---------- graph (a later step) ----------
+
+for (let i = 0; i < 15; i++) {  // wind ripples, closer together towards the horizon
+  const y = 170 + 7 * i + 1.6 * i * i, h = 5 + i * 1.7;
+  $("ripples").append(svg("path", {d: `M-20 ${y}C130 ${y - 2 * h} 230 ${y + 2 * h} 400 ${y}S700 ${y - 2 * h} 920 ${y + h}`}));
+}
+
+function renderGraph() {}
+
+// ---------- details ----------
+
+const FACTS = [  // label, value(session, now), wide; those from "Started" on come last in the panel
+  ["Running tool", null, true],
+  ["Folder", null, true],
+  ["Model", s => core.modelLabel(s.model)],
+  ["Context", s => s.contextTokens === null ? DASH : `${core.tokens(s.contextTokens)} tokens`],
+  ["Output, last 60 min", s => s.outputTokens60m === null ? DASH : `${core.tokens(s.outputTokens60m)} tokens`],
+  ["CPU, of one core", s => core.percent(s.cpuPct)],
+  ["Memory", s => core.bytes(s.memBytes)],
+  ["Last activity", (s, now) => s.lastActivityAt === null ? DASH : `${core.since(s.lastActivityAt, now)} ago`],
+  ["Started", (s, now) => core.clock(s.startedAt, now)],
+  ["Runs in", s => ({interactive: "Terminal", bg: "Background"})[s.kind] ?? s.kind ?? DASH],
+  ["Process id", s => s.pid === null ? DASH : String(s.pid)],
+  ["Claude Code", s => s.version ?? DASH],
+  ["Session id", s => s.id, true],
+];
+const facts = {};
+let factBox = $("d-facts");
+for (const [label, , wide] of FACTS) {
+  if (label === "Started") factBox = $("d-process");
+  const box = make("div", wide ? "wide" : "");
+  facts[label] = make("dd");
+  box.append(make("dt", "", label), facts[label]);
+  factBox.append(box);
+}
+facts.Folder.className = "folder";
+facts.Folder.dir = "ltr";
+const toolLine = make("div"), toolSummary = make("code");
+facts["Running tool"].append(toolLine, toolSummary);
+$("d-state").prepend(newMark());
+
+function renderDetails(now) {
+  const session = sessionById(state.selectedId);
+  setHidden($("detail-body"), !session);
+  setHidden($("detail-empty"), Boolean(session));
+  if (!session) {
+    setText($("detail-empty"), state.selectedId !== null && state.snapshot
+      ? "This session is no longer in the data: it ended more than 24 hours ago or its files are gone."
+      : "Select a session to see what it is doing. With the keyboard: j and k to move, Enter to select.");
+    return;
+  }
+  const word = core.STATUS_WORDS[session.status];
+  setText($("d-name"), session.name ?? DASH);
+  setAttr($("d-state"), "class", `state-line is-${session.status}`);
+  setMark($("d-state").querySelector(".mark"), session.status);
+  setText($("d-state").querySelector(".word"), word);
+  setText($("d-reason"), session.statusDetail ?? "");
+  setText($("d-since"), session.statusSince === null ? `Since ${DASH}`
+    : `Since ${core.clock(session.statusSince, now)}, for ${core.since(session.statusSince, now)}`);
+
+  const {tool} = session;
+  setText(toolLine, tool ? `${tool.name ?? DASH} for ${core.since(tool.startedAt, now)}` : "None");
+  setText(toolSummary, tool?.summary ?? "");
+  setFolder(facts.Folder, session.cwd);
+  for (const [label, value] of FACTS) if (value) setText(facts[label], value(session, now));
+  setAttr(facts.Model, "title", session.model);
+  setText($("d-prompt"), session.lastPrompt ?? DASH);
+  setText($("d-reply"), session.lastReply ?? DASH);
+
+  renderBlock("d-prs", session.prs, pr => pr.url, pr => {
+    const item = make("li"), href = core.safeUrl(pr.url);
+    const label = `${pr.repo ?? DASH} #${pr.number ?? DASH}`;
+    if (!href) {
+      item.append(label, make("span", "meta", " (no safe link)"));
+      return item;
+    }
+    const link = make("a", "", label);
+    link.href = href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    item.append(link);
+    return item;
+  }, () => {});
+
+  const agents = state.snapshot.subagents.filter(agent => agent.sessionId === session.id);
+  renderBlock("d-agents", agents, core.agentKey, () => {
+    const item = make("li", "agent"), body = make("div");
+    item.mark = newMark();
+    item.name = make("div", "one-line");
+    item.meta = make("div", "meta");
+    body.append(item.name, item.meta);
+    item.append(item.mark, body);
+    return item;
+  }, (item, agent) => {
+    setMark(item.mark, agent.status);
+    setText(item.name, agent.name ?? DASH);
+    setAttr(item.name, "title", agent.name);
+    const end = agent.status === "running" ? now : agent.lastActivityAt;
+    const took = agent.startedAt === null || end === null ? DASH : core.duration(end - agent.startedAt);
+    const status = {running: "Running for", done: "Done after", stopped: "Stopped after", unknown: "Status unknown, seen for"}[agent.status];
+    setText(item.meta, `${status} ${took}, type ${agent.type ?? DASH}${agent.workflow ? `, workflow ${agent.workflow}` : ""}`);
+  });
+
+  const mine = state.snapshot.messages.filter(m => m.from === session.id || m.to === session.id).slice(-50).reverse();
+  renderBlock("d-messages", mine, m => m.id, () => {
+    const item = make("li"), head = make("div", "meta");
+    item.way = make("span");
+    item.other = make("button", "link");
+    item.other.type = "button";
+    item.when = make("span");
+    head.append(item.way, " ", item.other, " ", item.when);
+    item.text = make("p", "text");
+    item.append(head, item.text);
+    return item;
+  }, (item, message) => {
+    const sent = message.from === session.id;
+    setText(item.way, sent ? "To" : "From");
+    setPerson(item.other, sent ? message.to : message.from, sent ? message.toName : message.fromName);
+    setText(item.when, `at ${core.clock(message.at, now)}`);
+    setText(item.text, message.text ?? DASH);
+  });
+}
+
+function renderBlock(id, items, keyOf, create, update) {
+  syncList($(id), items, keyOf, create, update);
+  setText($(id + "-count"), items.length ? String(items.length) : "None");
+}
+
+/** The other side of a message: a button when that session is in the list. */
+function setPerson(button, id, name) {
+  setText(button, name ?? DASH);
+  setAttr(button, "title", name);
+  button.sessionId = id;
+  button.disabled = !sessionById(id);
+}
+document.addEventListener("click", event => {
+  const person = event.target.closest(".link");
+  if (person?.sessionId) select(person.sessionId);
+});
+
+// ---------- timeline (a later step) ----------
+
+function renderTimeline() {}
+
+// ---------- messages ----------
+
+function renderMessages(now) {
+  const all = state.snapshot?.messages ?? [];
+  const shown = all.slice(-MAX_MESSAGES).reverse();
+  setText($("message-count"), all.length > shown.length ? `Newest ${shown.length} of ${all.length}`
+    : all.length ? `${all.length} in the last 24 hours` : "");
+  setHidden($("message-empty"), all.length > 0);
+  setText($("message-empty"), state.snapshot ? "No session wrote to another one in the last 24 hours." : "No data yet.");
+  syncList($("message-rows"), shown, message => message.id, message => {
+    const item = make("li"), body = make("div"), who = make("div", "who");
+    item.when = make("time");
+    item.from = make("button", "link one-line");
+    item.to = make("button", "link one-line");
+    item.from.type = item.to.type = "button";
+    who.append(item.from, make("span", "soft", "to"), item.to);
+    item.text = make("p", "text");
+    item.more = make("button", "link");
+    item.more.type = "button";
+    item.more.addEventListener("click", () => {
+      if (!state.expanded.delete(message.id)) state.expanded.add(message.id);
+      render();
+    });
+    body.append(who, item.text, item.more);
+    item.append(item.when, body);
+    return item;
+  }, (item, message) => {
+    const open = state.expanded.has(message.id);
+    const text = message.text ?? DASH;
+    const long = text.length > 180 || text.split("\n").length > 2;
+    setText(item.when, core.clock(message.at, message.at));
+    setAttr(item.when, "title", core.clock(message.at, now, true));
+    setPerson(item.from, message.from, message.fromName);
+    setPerson(item.to, message.to, message.toName);
+    setText(item.text, text);
+    item.text.classList.toggle("clamped", long && !open);
+    setHidden(item.more, !long);
+    setText(item.more, open ? "Show less" : "Show all");
+    setAttr(item.more, "aria-expanded", open);
+  });
+}
+
+// ---------- help and settings ----------
+
+for (const [key, , text] of core.SHORTCUTS) {
+  const term = make("dt");
+  term.append(make("kbd", "", {" ": "Space", Escape: "Esc"}[key] ?? key));
+  $("keys").append(term, make("dd", "", text));
+}
+
+function renderSettings() {
+  if (!$("settings").open) return;
+  const line = item => make("li", "", item);
+  $("pause-motion").checked = state.paused;
+  setHidden($("reduced-note"), !state.reduced.matches);
+  const machine = machineItems(state.snapshot?.machine ?? NO_MACHINE).all;
+  syncList($("machine-more"), machine.map((text, i) => ({text, i})), item => item.i, item => line(item.text),
+           (node, item) => setText(node, item.text));
+  setText($("versions"), state.snapshot?.claudeVersions.join(", ") || DASH);
+  const warnings = state.snapshot?.warnings ?? [];
+  syncList($("warnings"), warnings.length ? warnings : ["None"], text => text, line, () => {});
+}
+
+function openSettings() {
+  $("settings").showModal();
+  render();
+}
+$("open-help").addEventListener("click", () => $("help").showModal());
+$("open-settings").addEventListener("click", openSettings);
+$("open-notices").addEventListener("click", openSettings);
+$("motion").addEventListener("click", toggleMotion);
+$("pause-motion").addEventListener("change", toggleMotion);
+$("reset-sizes").addEventListener("click", () => saveSizes({...core.DEFAULT_SIZES}));
+
+function toggleMotion() {
+  state.paused = !state.paused;
+  saved.set("arrakeen.paused", state.paused ? "1" : "0");
+  render();
+}
+state.reduced.addEventListener("change", render);
+
+// ---------- shortcuts ----------
+
+function clearOneThing() {
+  if (state.query) {
+    state.query = $("search").value = "";
+  } else {
+    if (document.activeElement === $("search")) $("search").blur();
+    state.selectedId = null;
+  }
+  render();
+}
+
+const actions = {
+  search: () => { $("search").focus(); $("search").select(); },
+  next: () => focusRow(core.neighbour(state.visible, state.cursorId, 1)),
+  previous: () => focusRow(core.neighbour(state.visible, state.cursorId, -1)),
+  select: () => { if (state.cursorId !== null) select(state.cursorId); },
+  clear: clearOneThing,
+  motion: toggleMotion,
+  help: () => $("help").showModal(),
+};
+document.addEventListener("keydown", event => {
+  if (document.querySelector("dialog[open]")) return;
+  const place = event.target.closest("input, textarea, select, [contenteditable]") ? "field"
+    : event.target.closest("button, a, [role=separator]") ? "control" : "page";
+  const action = core.shortcut(event, place);
+  if (!action) return;
+  event.preventDefault();
+  if (event.repeat && !["next", "previous"].includes(action)) return;
+  actions[action]();
+});
+
+// ---------- panel sizes ----------
+
+const edges = [...document.querySelectorAll(".edge")];
+let fitted = state.sizes;
+
+function layout() {
+  const {clientWidth: width, clientHeight: height} = $("work");
+  fitted = core.fitSizes(state.sizes, width, height);
+  for (const [key, size] of Object.entries(fitted)) $("work").style.setProperty(`--${key}`, `${size}px`);
+  for (const edge of edges) {
+    const [least, most] = core.sizeLimits(edge.dataset.size, fitted, width, height);
+    setAttr(edge, "aria-valuemin", Math.round(least));
+    setAttr(edge, "aria-valuemax", Math.round(most));
+    setAttr(edge, "aria-valuenow", Math.round(fitted[edge.dataset.size]));
+  }
+  fitFolders();
+}
+
+function resize(key, size) {
+  const limits = core.sizeLimits(key, fitted, $("work").clientWidth, $("work").clientHeight);
+  state.sizes = core.movedSizes(state.sizes, fitted, key, core.clamp(size, ...limits));
+  layout();
+}
+
+function saveSizes(sizes = state.sizes) {
+  state.sizes = sizes;
+  layout();
+  saved.set("arrakeen.sizes", JSON.stringify(sizes));
+}
+
+for (const edge of edges) {
+  const key = edge.dataset.size, flat = key === "bottom";
+  const direction = key === "details" || flat ? -1 : 1;  // these grow towards the start
+  let start = null;
+  const position = event => flat ? event.clientY : event.clientX;
+  edge.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
+    edge.setPointerCapture(event.pointerId);
+    edge.classList.add("dragging");
+    start = {at: position(event), size: fitted[key]};
+  });
+  edge.addEventListener("pointermove", event => {
+    if (start) resize(key, start.size + direction * (position(event) - start.at));
+  });
+  edge.addEventListener("lostpointercapture", () => {
+    start = null;
+    edge.classList.remove("dragging");
+    saveSizes();
+  });
+  edge.addEventListener("dblclick", () => { resize(key, core.DEFAULT_SIZES[key]); saveSizes(); });
+  edge.addEventListener("keydown", event => {
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    const step = (event.shiftKey ? 80 : 16) * direction;
+    const [back, forth] = flat ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"];
+    const size = {[back]: fitted[key] - step, [forth]: fitted[key] + step, Home: 0, End: Infinity}[event.key];
+    if (size === undefined) return;
+    event.preventDefault();
+    resize(key, size);
+    saveSizes();
+  });
+}
+new ResizeObserver(layout).observe($("work"));
+
+// ---------- connection ----------
+
+let stream = null;     // AbortController of the current connection; null in demo mode
+let endPause = null;   // ends the wait before the next try
+let accessKey = null;  // the token
 
 // The token arrives in the fragment, which browsers never send to a server.
 function takeToken() {
   const token = new URLSearchParams(location.hash.slice(1)).get("token");
-  if (!token) return false;
-  sessionStorage.setItem("token", token);
+  accessKey = token || accessKey || tab.get("token");
+  if (!token) return;
+  tab.set("token", token);
   history.replaceState(null, "", location.pathname + location.search);
-  return true;
 }
 
-function onEvent(name, data) {
+function setSnapshot(snapshot) {
+  state.snapshot = snapshot;
+  state.conn.hasData = true;
+  state.conn.collectedAt = snapshot.generatedAt;
+}
+
+function onEvent({name, data}) {
+  const {conn} = state;
   if (name === "snapshot") {
-    problem = null;
-    show("count", data.sessions.length);
+    conn.problem = null;
+    setSnapshot(data);
   } else if (name === "problem") {
-    problem = data.message;
-  } else if (name === "heartbeat") {
-    stale = data.collectedAt !== null && data.at - data.collectedAt > STALE;
+    conn.problem = data.message;
+  } else if (name === "heartbeat" && data.collectedAt !== null) {
+    conn.collectedAt = data.collectedAt;
   }
-  show("connection", problem ? "Connected, but " + problem
-       : stale ? "Connected, but the data is old" : "Connected");
+  render();
+}
+
+function setPhase(phase, more = {}) {
+  Object.assign(state.conn, {phase, ...more});
+  render();
 }
 
 // EventSource cannot send the Authorization header, so the stream is read with fetch.
@@ -60,23 +1449,24 @@ async function readEvents(token, controller) {
     const response = await fetch("/api/events", {
       headers: {Authorization: "Bearer " + token}, signal: controller.signal,
     });
+    if (stream !== controller) return null;
     if (response.status === 401) return "refused";
-    if (!response.ok) return "lost";
+    if (response.status === 503) return "Arrakeen has too many open pages. Close one of them.";
+    if (!response.ok) return null;
+    setPhase("open", {openedAt: Date.now(), problem: null});
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = "";
     for (;;) {
       const {done, value} = await reader.read();
-      if (done) return "lost";
+      if (done || stream !== controller) return null;
       alive();
-      const events = (buffer + value).split("\n\n");
-      buffer = events.pop();
-      for (const event of events) {
-        const [, name, data] = event.match(/^event: (.*)\ndata: (.*)$/);
-        onEvent(name, JSON.parse(data));
-      }
+      const {events, rest} = core.splitEvents(buffer + value);
+      buffer = rest;
+      events.forEach(onEvent);
     }
-  } catch {
-    return "lost";
+  } catch (error) {
+    if (!controller.signal.aborted && !(error instanceof TypeError)) console.error(error);
+    return null;
   } finally {
     clearTimeout(timer);
     controller.abort();
@@ -84,26 +1474,63 @@ async function readEvents(token, controller) {
 }
 
 async function connect() {
-  const token = sessionStorage.getItem("token");
-  if (stream) stream.abort();
-  if (!token) return show("connection", "No access. Run: python3 arrakeen.py url");
+  const token = accessKey;
+  if (!token) return setPhase("missing");
+  state.conn.failures = 0;
+  state.conn.problem = null;
   for (;;) {
     const mine = stream = new AbortController();
+    setPhase("connecting", {openedAt: 0});
     const result = await readEvents(token, mine);
-    if (stream !== mine) return;  // a newer connect() took over
-    if (result === "refused") {
-      return show("connection", "The token is not valid. Run: python3 arrakeen.py url");
-    }
-    show("connection", "Disconnected, trying again");
-    await new Promise(resolve => setTimeout(resolve, RETRY));
+    if (stream !== mine) return;  // a newer start() took over
+    if (result === "refused") return setPhase("refused");
+    const {conn} = state;
+    if (conn.openedAt && Date.now() - conn.openedAt > STEADY) conn.failures = 0;
+    const wait = core.retryDelay(conn.failures);
+    conn.failures++;
+    setPhase("waiting", {retryAt: Date.now() + wait, problem: result});
+    await new Promise(resolve => { endPause = resolve; setTimeout(resolve, wait); });
     if (stream !== mine) return;
   }
 }
 
-takeToken();
-connect();
+const isDemo = () => location.hash === "#demo";
+
+function start() {
+  const wasDemo = state.conn.phase === "demo";
+  stream?.abort();
+  stream = null;
+  if (isDemo()) {
+    setSnapshot(core.demoSnapshot(Date.now()));  // and no request at all
+    setPhase("demo");
+    return;
+  }
+  takeToken();
+  if (wasDemo) {
+    state.snapshot = state.selectedId = state.cursorId = null;
+    Object.assign(state.conn, {hasData: false, collectedAt: null});
+  }
+  connect();
+}
+
+const tryNow = () => endPause?.();
+$("retry").addEventListener("click", tryNow);
+addEventListener("online", tryNow);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) tryNow();
+  document.body.classList.toggle("motion", motionAllowed());
+  render();
+});
 // Opening a new address in the same tab changes only the fragment.
-addEventListener("hashchange", () => { if (takeToken()) connect(); });
+addEventListener("hashchange", start);
+
+setInterval(() => {  // ages, elapsed times and the countdown
+  if (state.conn.phase === "demo" && !document.hidden) setSnapshot(core.demoSnapshot(Date.now()));
+  render();
+}, 1000);
+
+layout();
+start();
 </script>
 </body>
 </html>
