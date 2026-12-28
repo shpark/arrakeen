@@ -122,7 +122,7 @@
   .row[aria-selected="true"] { background: var(--sand-1); border-color: var(--line); }
   .row[aria-selected="true"] .name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: var(--shade); }
   .one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .name { font-weight: 650; unicode-bidi: isolate; }
+  .name { font-weight: 650; unicode-bidi: isolate; text-align: left; }  /* also with dir=auto, which cuts long names at their end */
   .row .side { font-size: 12px; color: var(--soft); text-align: end; line-height: 20px; }
   .row .sub { font-size: 12.5px; }
   .row .sub { grid-column: 2 / -1; }
@@ -140,7 +140,6 @@
   #graph-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
   #graph-canvas.over { cursor: pointer; }
   #graph-canvas.moving { cursor: grabbing; }
-  .later { padding: 4px 16px; color: var(--soft); max-width: 44ch; position: relative; }
 
   /* details */
   #details .scroll { padding: 14px 16px 24px 12px; }
@@ -163,6 +162,36 @@
   .agent .mark { margin-top: 2px; }
   .meta { font-size: 12.5px; color: var(--soft); }
 
+  /* timeline: one canvas over the axis and the lanes; the names beside it are elements */
+  #timeline { container: timeline / size; }
+  #time-key { display: flex; flex-wrap: wrap; gap: 20px 14px; flex: 1; height: 20px; overflow: hidden; font-size: 12px; line-height: 20px; color: var(--soft); }
+  #time-key li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  #time-key svg { width: 24px; height: 12px; fill: var(--handle); }
+  #time-key .run { fill: var(--ink); }
+  #time-now { font-size: 13px; }
+  #time-now.away { background: var(--ink); border-color: var(--ink); color: var(--sand-1); }
+  #time-now[aria-pressed="true"] { background: var(--sand-1); }
+  #time-area { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+  #time-area:focus-visible { outline-offset: -2px; }
+  #time-day { position: absolute; inset: 0 auto auto 16px; font-size: 11.5px; line-height: 20px; font-weight: 650; }
+  #time-scroll { position: absolute; inset: 24px 0 0; }
+  #time-canvas { position: absolute; top: 0; left: var(--names, 150px); touch-action: none; cursor: grab; }
+  #time-canvas.moving { cursor: grabbing; }
+  .lane { height: var(--lane, 22px); display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 7px; align-items: center;
+    padding: 0 calc(100% - var(--names, 150px) + 10px) 0 16px; font-size: 12.5px; line-height: 1.3; cursor: pointer; user-select: none; }
+  .lane .mark { width: 14px; height: 14px; }
+  .lane .name { font-weight: 600; }
+  .lane.is-ended { color: var(--soft); }
+  .lane.is-ended .name { font-weight: 400; }
+  .lane:hover, .lane.over { background: var(--sand-3); }
+  .lane.chosen { background: var(--sand-1); box-shadow: inset 0 1px var(--line), inset 0 -1px var(--line); }
+  .lane.chosen .name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; text-decoration-color: var(--shade); }
+  #time-readout { position: fixed; top: 0; left: 0; z-index: 3; max-width: min(340px, calc(100vw - 8px)); padding: 5px 9px 6px; pointer-events: none;
+    font-size: 12.5px; background: var(--sand-1); border: 1px solid var(--soft); border-radius: 5px; }
+  @container timeline (max-height: 160px) { #timeline > header { min-height: 32px; padding-block: 4px; } }
+  @container timeline (max-width: 460px) { #time-key .long { display: none; } }
+  @container timeline (max-width: 330px) { #time-key { visibility: hidden; } #timeline > header { gap: 4px; } }
+
   /* messages */
   #message-rows > li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 10px; padding: 5px 16px 7px; }
   #message-rows time { color: var(--soft); font-size: 12.5px; line-height: 20px; }
@@ -176,6 +205,7 @@
   dialog h2 { font-size: 19px; margin-bottom: 12px; }
   dialog h3 { margin: 16px 0 4px; }
   dialog form { margin-top: 18px; }
+  dialog p + .keys { margin-top: 8px; }
   .keys { display: grid; grid-template-columns: auto 1fr; gap: 7px 16px; align-items: baseline; }
   kbd { font: inherit; font-weight: 600; border: 1px solid var(--soft); border-bottom-width: 2px; border-radius: 4px; padding: 0 7px; background: var(--sand-2); }
   #settings { margin-right: 20px; }  /* beside the graph, to see what the forces do */
@@ -197,7 +227,8 @@
     .edge { display: none; }
     .panel { max-height: 70vh; }
     #sessions .scroll { min-height: 160px; }
-    #timeline { min-height: 120px; }
+    #timeline { height: 300px; }
+    #time-canvas { touch-action: pan-y; }
     #graph { height: 60vh; min-height: 260px; }
     #graph-canvas { touch-action: pan-y; }
   }
@@ -268,8 +299,19 @@
   <div class="edge edge-bottom" role="separator" tabindex="0" data-size="bottom" aria-orientation="horizontal" aria-controls="lower" aria-label="Height of the lower part"></div>
   <div id="lower">
     <section class="panel" id="timeline" aria-label="Activity">
-      <header><h2>Activity</h2></header>
-      <p class="later">Not built yet. This space will show when each session was working in the last 24 hours.</p>
+      <header><h2>Activity</h2>
+        <ul id="time-key" aria-label="Legend">
+          <li><svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 1H24V11H0Z"/></svg><span>Turn<span class="long"> of work</span></span></li>
+          <li><svg viewBox="0 0 24 12" aria-hidden="true"><path class="run" d="M0 5H24V7H0Z"/></svg><span>Tool<span class="long">, 30 s or longer</span></span></li>
+        </ul>
+        <button class="button" id="time-now" type="button"></button></header>
+      <p class="empty" id="time-empty" hidden></p>
+      <div id="time-area" tabindex="0" role="group" aria-label="Activity timeline" aria-describedby="time-summary">
+        <div id="time-day" aria-hidden="true"></div>
+        <div class="scroll" id="time-scroll" tabindex="-1" aria-hidden="true"><div id="time-lanes"></div></div>
+        <canvas id="time-canvas" aria-hidden="true"></canvas>
+      </div>
+      <p class="sr" id="time-summary"></p>
     </section>
     <div class="edge edge-timeline" role="separator" tabindex="0" data-size="timeline" aria-orientation="vertical" aria-controls="timeline" aria-label="Width of the activity part"></div>
     <section class="panel" id="messages" aria-label="Messages between sessions">
@@ -281,6 +323,7 @@
     </section>
   </div>
 </main>
+<div id="time-readout" aria-hidden="true" hidden><div class="name one-line" dir="auto"></div><div></div><div class="soft"></div><div class="soft"></div></div><!-- outside of #work, whose filter for old data would move it -->
 
 <dialog id="help" aria-labelledby="help-title">
   <h2 id="help-title">Keyboard shortcuts</h2>
@@ -289,6 +332,9 @@
   <p>Drag a divider, or focus it with Tab and press the arrow keys. Hold Shift for larger steps. Double-click a divider to reset it.</p>
   <h3>Session graph</h3>
   <p>Click a session to select it. Drag the background to move the view and turn the wheel to zoom. A session that you drag stays where you drop it; double-click it to let it go.</p>
+  <h3>Activity timeline</h3>
+  <p>Turn the wheel over the lanes to zoom. Drag, or hold Shift and turn the wheel, to move through time. The wheel over the names scrolls the lanes. These keys work while the timeline has the focus:</p>
+  <dl class="keys" id="time-keys"></dl>
   <h3>Reading only</h3>
   <p>This page shows sessions. It cannot change or stop them.</p>
   <form method="dialog"><button class="button">Close</button></form>
@@ -1185,6 +1231,250 @@ globalThis.ArrakeenCore = (() => {
     return `${text} Most messages: ${top}. The session list has all sessions.`;
   }
 
+  // ----- timeline: the view -----
+  // A view is {end, span, follow}: the time at the right border, the milliseconds across the width, and
+  // whether the end moves with the clock. `now` is the clock of the panel: it stops with the motion and
+  // with old data. x runs from 0 to width.
+
+  const DAY = 86400000, MIN_SPAN = 60000;
+  const NEAR = 8;          // px from now where a move snaps to it
+  const EDGE = 48;         // px at the right border where a zoom stays attached to now
+  const PX_PER_LINE = 33;  // a wheel notch is 3 lines or 100 px
+
+  const timeAt = (view, x, width) => view.end - (1 - x / width) * view.span;
+  const xOfTime = (view, at, width) => (1 - (view.end - at) / view.span) * width;
+  const viewAtNow = (now, span = DAY) => ({end: now, span: clamp(span, MIN_SPAN, DAY), follow: true});
+
+  /** Move by `px`, to the right towards now. A wheel going back lets go at once; a drag may pass snap. */
+  function panTime(view, px, width, now, snap = px > 0 ? NEAR : 0) {
+    if (!px || !(width > 0)) return view;
+    const scale = view.span / width, end = Math.max(view.end + px * scale, now - DAY + view.span);
+    return end >= now - snap * scale ? viewAtNow(now, view.span) : {...view, end, follow: false};
+  }
+
+  /** Multiply the span. The time at x stays there, except where the view would leave the data. */
+  function zoomTime(view, x, width, factor, now) {
+    const span = clamp(view.span * factor, MIN_SPAN, DAY);
+    if (span === view.span || !(width > 0)) return view;
+    if (view.follow && x >= width - Math.min(EDGE, width * 0.15)) return viewAtNow(now, span);
+    const end = Math.max(timeAt(view, x, width) + (1 - x / width) * span, now - DAY + span);
+    // Only zooming out attaches again, or a slow zoom in could never get away from now.
+    return end >= now - (span > view.span ? span / width : 0) ? viewAtNow(now, span) : {end, span, follow: false};
+  }
+
+  /**
+   * The clock moved on. Returns the same view until that is a whole pixel (`pixel` = its size), so bars
+   * move without trembling. A view that does not follow moves only when its data becomes too old.
+   */
+  function followClock(view, now, width, pixel = 1) {
+    if (!(width > 0)) return view.follow ? viewAtNow(now, view.span) : view;
+    const step = view.span / width * pixel;
+    const goal = view.follow ? now : clamp(view.end, now - DAY + view.span, now);
+    const steps = Math.floor((goal - view.end) / step + 1e-6);
+    if (steps === 0) return view;
+    return {...view, end: steps > 0 && steps * pixel < width ? view.end + steps * step : goal};
+  }
+
+  /**
+   * What a wheel event means: {kind: "zoom", factor} or {kind: "pan", px}.
+   * last: {kind, at} of the event before. A gesture on a trackpad keeps its kind when it is a little oblique.
+   */
+  function wheelMove(event, width, last = null) {
+    const unit = event.deltaMode === 1 ? PX_PER_LINE : event.deltaMode === 2 ? width * 0.9 : 1;
+    const dx = (event.deltaX || 0) * unit, dy = (event.deltaY || 0) * unit, ax = Math.abs(dx), ay = Math.abs(dy);
+    let kind = event.ctrlKey ? "zoom" : event.shiftKey || ax > ay ? "pan" : "zoom";
+    if (!event.ctrlKey && !event.shiftKey && last && event.timeStamp - last.at < 200
+        && Math.max(ax, ay) < 2 * Math.min(ax, ay)) kind = last.kind;
+    // Some browsers turn Shift+wheel into deltaX, others leave it in deltaY.
+    if (kind === "pan") return {kind, px: event.shiftKey && ay > ax ? dy : dx};
+    return {kind, factor: Math.exp(clamp(dy, -240, 240) * (event.ctrlKey ? 0.01 : 0.003))};
+  }
+
+  const TIMELINE_KEYS = [["\u2190 \u2192", "Move through time, with Shift in larger steps"], ["+ \u2212", "Zoom in and out"],
+                         ["0 End", "Go to now"], ["\u2191 \u2193", "Scroll the lanes"]];
+  /** {pan: part of the width}, {zoom: factor}, {scroll: lanes}, {now: true} or null. */
+  function timelineKey(event) {
+    if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return null;
+    const pan = event.shiftKey ? 0.5 : 0.1;
+    switch (event.key) {
+      case "ArrowLeft": return {pan: -pan};
+      case "ArrowRight": return {pan};
+      case "ArrowUp": return {scroll: -1};
+      case "ArrowDown": return {scroll: 1};
+      case "+": case "=": return {zoom: 1 / 1.5};
+      case "-": case "_": case "\u2212": return {zoom: 1.5};
+      case "0": case "End": return {now: true};
+    }
+    return null;
+  }
+
+  function nowLabel(view, paused, stale) {
+    if (paused) return "Paused, show now";
+    if (stale) return view.follow ? "At the last data" : "Back to last data";
+    return view.follow ? "Following now" : "Back to now";
+  }
+
+  // ----- timeline: the axis -----
+
+  const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, QUARTER = 15 * MINUTE;
+  const TICK_STEPS = [...[1, 2, 5, 10, 15, 30].map(n => n * SECOND), ...[1, 2, 5, 10, 15, 30].map(n => n * MINUTE),
+                      ...[1, 2, 3, 4, 6, 12, 24].map(n => n * HOUR)];
+  const TICK_GAP = 14, TEXT_GAP = 6;
+  const divisor = (a, b) => b ? divisor(b, a % b) : a;
+  const dayText = date => `${date.getDate()} ${MONTHS[date.getMonth()]}`;
+
+  /**
+   * Ticks at round local times: [{at, x, major, label, left, right}]. A major tick is the first one of
+   * another day and shows the date. label is null where it has no room. measure(text) returns a width.
+   */
+  function timeTicks(view, width, measure) {
+    if (!(width > 0)) return [];
+    const fits = step => step / view.span * width >= measure(step < MINUTE ? "00:00:00" : "00:00") + TICK_GAP;
+    const step = TICK_STEPS.find(fits) ?? DAY;
+    // Walk in real time and look at the local clock, so an hour that is skipped or repeated is no problem.
+    const from = view.end - view.span, unit = divisor(step, QUARTER), ticks = [];
+    let day = new Date(from).toDateString();
+    for (let at = Math.ceil(from / unit) * unit; at <= view.end; at += unit) {
+      const date = new Date(at);
+      if ((at - date.getTimezoneOffset() * MINUTE) % step) continue;
+      const major = date.toDateString() !== day, midnight = !(date.getHours() + date.getMinutes() + date.getSeconds());
+      const time = clock(at, at, step < MINUTE);
+      day = date.toDateString();
+      ticks.push({at, x: xOfTime(view, at, width), major, label: major ? dayText(date) + (midnight ? "" : ` ${time}`) : time});
+    }
+    const placed = [];
+    for (const tick of [...ticks].sort((a, b) => b.major - a.major)) {  // stable: dates first, then by time
+      const size = measure(tick.label), left = tick.major ? clamp(tick.x - size / 2, 0, Math.max(0, width - size)) : tick.x - size / 2;
+      const right = left + size;
+      if (left < 0 || right > width || placed.some(other => left < other.right + TEXT_GAP && right > other.left - TEXT_GAP)) {
+        tick.label = null;
+      } else {
+        placed.push(Object.assign(tick, {left, right}));
+      }
+    }
+    return ticks;
+  }
+
+  // ----- timeline: bars -----
+
+  const MIN_BAR = 2;
+  const LANE = {min: 20, max: 28};
+
+  /** Usable periods by start. One that reaches the time of the snapshot is open: it grows with the clock. */
+  function cleanPeriods(list, generatedAt, running) {
+    return (Array.isArray(list) ? list : []).flatMap(item => {
+      const [start, end, name] = Array.isArray(item) ? item : [item?.start, item?.end, item?.name ?? DASH];
+      const open = running && (!known(end) || end >= generatedAt);
+      if (!Number.isFinite(start) || !(open || Number.isFinite(end) && end >= start)) return [];
+      return [{start, end: open ? null : end, open, name}];
+    }).sort((a, b) => a.start - b.start);
+  }
+
+  /** One lane per session, in the order of the list without filters. */
+  function timelineLanes({sessions, activity, generatedAt}) {
+    return sortSessions(sessions).map(session => {
+      const {bars, tools} = activity?.[session.id] ?? {}, working = session.status === "working";
+      return {session, bars: cleanPeriods(bars, generatedAt, working),
+              tools: cleanPeriods(tools, generatedAt, working || session.status === "waiting")};
+    });
+  }
+
+  const endOf = (item, now) => item.open ? Math.max(item.start, now) : Math.min(item.end, now);
+
+  /**
+   * What to draw of sorted periods: runs {x0, x1, open, items}, clipped to the view and to now. Periods less
+   * than a pixel apart become one run; every run is visible and leaves a pixel free before the next one.
+   * `split`: open periods stay apart, because they have another color.
+   */
+  function timeRuns(items, view, width, now, split = false) {
+    const from = view.end - view.span, to = Math.min(view.end, now), runs = [];
+    for (const item of items) {
+      const end = endOf(item, now), start = item.open ? Math.min(item.start, now) : item.start;  // the clock may be a second behind
+      if (start > to || end < from) continue;
+      const x0 = Math.min(xOfTime(view, Math.max(start, from), width), width - 1);  // room for one pixel
+      const x1 = xOfTime(view, Math.min(end, to), width);
+      const last = runs.at(-1), open = split && item.open;
+      if (last && !open && !last.open && x0 - Math.max(last.x1, last.x0 + 1) < 1) {
+        last.x1 = Math.max(last.x1, x1);
+        last.items.push(item);
+      } else {
+        runs.push({x0, x1, open, items: [item]});
+      }
+    }
+    runs.forEach((run, i) => {
+      const room = Math.max(run.x0 + 1, (runs[i + 1]?.x0 ?? Infinity) - 1);
+      run.x1 = Math.max(run.x1, Math.min(run.x0 + MIN_BAR, room));
+      if (run.x1 <= width) return;  // else it is short and starts at the right border
+      run.x1 = width;
+      run.x0 = Math.max(Math.min(run.x0, width - MIN_BAR), i ? Math.min(run.x0, runs[i - 1].x1 + 1) : 0);
+    });
+    return runs;
+  }
+
+  /** Time covered by sorted periods; what overlaps counts once. */
+  function coveredTime(items, from, now) {
+    let total = 0, reached = from;
+    for (const item of items) {
+      const end = endOf(item, now);
+      if (end > reached) total += end - Math.max(item.start, reached);
+      reached = Math.max(reached, end);
+    }
+    return total;
+  }
+
+  /** The periods at x: of the closest run within 3 px, those under the pointer. Null when there is none. */
+  function hitRun(runs, x, view, width, now) {
+    const away = run => Math.max(run.x0 - x, x - run.x1, 0);
+    const run = runs.reduce((best, run) => away(run) <= (best ? away(best) : 3) ? run : best, null);
+    if (!run) return null;
+    const at = timeAt(view, clamp(x, run.x0, run.x1), width), slack = 1.5 * view.span / width;
+    const distance = item => Math.max(item.start - at, at - endOf(item, now), 0);
+    const close = run.items.filter(item => distance(item) <= slack);
+    return close.length ? close : [run.items.reduce((a, b) => distance(b) < distance(a) ? b : a)];
+  }
+
+  const laneAt = (y, scroll, lane, count) => {
+    const index = Math.floor((y + scroll) / lane);
+    return y >= 0 && index >= 0 && index < count ? index : null;
+  };
+  const laneHeight = (room, count) => clamp(Math.floor(room / Math.max(1, count)), LANE.min, LANE.max);
+  const nameColumn = width => Math.round(clamp(width * 0.28, 84, 200));
+
+  /** A name inside a sentence. Right-to-left text and direction marks must not turn the times around. */
+  const isolated = name => /^[ -~\u2013]*$/.test(name) ? name : `\u2068${name.replace(/[\u202a-\u202e\u2066-\u2069]/g, "")}\u2069`;
+
+  /** One line about the periods under the pointer. what: "turn" or "tool". */
+  function periodText(items, what, now, seconds = false) {
+    const [first] = items, end = Math.max(...items.map(item => endOf(item, now)));
+    const between = `${clock(first.start, now, seconds)} to ${clock(end, now, seconds)}`;
+    if (items.length === 1) {
+      const name = what === "turn" ? "Turn" : isolated(lineName(first.name)), took = duration(end - first.start);
+      return first.open ? `${name}, ${took} so far, since ${clock(first.start, now, seconds)}` : `${name}, ${took}, ${between}`;
+    }
+    const covered = duration(coveredTime(items, first.start, now)), names = [...new Set(items.map(item => isolated(lineName(item.name))))];
+    return what === "turn" ? `${items.length} turns, ${covered} of work, ${between}`
+      : `${items.length} tool runs (${names.slice(0, 3).join(", ")}${names.length > 3 ? ", \u2026" : ""}), ${covered}, ${between}`;
+  }
+
+  /** Above the pointer, or below it when there is no room: never under it. */
+  function readoutPlace(x, y, width, height, screenWidth) {
+    const top = y - height - 14;
+    return {left: clamp(x - width / 2, 4, Math.max(4, screenWidth - width - 4)), top: top >= 4 ? top : y + 24};
+  }
+
+  /** The timeline in words. */
+  function timelineSummary(lanes, view, now) {
+    if (!lanes.length) return "No sessions in the last 24 hours.";
+    const working = lanes.filter(({session}) => session.status === "working").length;
+    const busiest = lanes.map(({session, bars}) => ({name: session.name ?? DASH, time: coveredTime(bars, now - DAY, now)}))
+      .filter(({time}) => time >= MINUTE).sort((a, b) => b.time - a.time).slice(0, 3);
+    const minutes = ms => duration(Math.floor(ms / MINUTE) * MINUTE).replace(/ 0s$/, "");
+    return `${lanes.length} session${lanes.length === 1 ? "" : "s"}, ${working} working now. `
+      + `Shown: ${clock(view.end - view.span, now)} to ${view.follow ? "now" : clock(view.end, now)}. `
+      + (busiest.length ? `Most work in the last 24 hours: ${busiest.map(({name, time}) => `${name}, ${minutes(time)}`).join("; ")}.`
+        : "No work in the last 24 hours.");
+  }
+
   // ----- demo -----
 
   /** An invented snapshot in the format of docs/DATA.md. It depends only on the time. */
@@ -1297,16 +1587,30 @@ globalThis.ArrakeenCore = (() => {
       messages.push({id: `msg-${n}`, at: n * every, from, to, fromName: names[from] ?? null, toName: names[to] ?? null, text});
     }
 
+    // Past work stays at its time, like real data; only what is still running moves with the clock.
     const activity = {};
     sessions.forEach((s, i) => {
       if (s.startedAt === null) return;
-      const bars = [], tools = [], end = s.lastActivityAt ?? now;
-      for (let at = s.startedAt + i * MIN_; at < end; at += (35 + 13 * i % 40) * MIN_) {
-        const stop = Math.min(end, at + (8 + 7 * i % 20) * MIN_);
-        bars.push([at, stop]);
-        if (stop - at > 5 * MIN_) tools.push({name: "Bash", start: at + 2 * MIN_, end: at + 4 * MIN_});
+      const bars = [], tools = [], running = s.status === "working" || s.status === "waiting";
+      const [every, shift, length] = {"demo-4": [105, 25, 60], "demo-5": [120, 0, 70]}[s.id] ?? [];  // as in cycle() above
+      const recent = every ? now - 50 * MIN_ : now;
+      const until = Math.min(recent, running ? s.statusSince - 12 * MIN_ : s.lastActivityAt);
+      const period = (35 + 13 * i % 40) * MIN_;
+      for (let n = Math.ceil(s.startedAt / period); ; n++) {
+        const start = (n + 0.3 * hash(`start ${i} ${n}`)) * period, took = (0.08 + 0.55 * hash(`length ${i} ${n}`)) * period;
+        if (start + took > until) break;
+        bars.push([start, start + took]);
+        if (took > 5 * MIN_) tools.push({name: ["Bash", "Agent", "WebFetch"][n % 3], start: start + 0.2 * took, end: start + 0.55 * took});
       }
-      if (s.status === "working" && s.statusSince !== null) bars.push([s.statusSince, now]);
+      if (every) {
+        for (let n = Math.ceil(recent / S / every); (n * every + shift + length) * S <= now; n++) {
+          bars.push([(n * every + shift) * S, (n * every + shift + length) * S]);
+        }
+      }
+      if (s.id === "demo-1") tools.push({name: "Bash", start: s.statusSince + MIN_, end: s.statusSince + 2.5 * MIN_});
+      if (s.status === "working") bars.push([s.statusSince, now]);
+      else if (running && !every) bars.push([s.statusSince - 9 * MIN_, s.statusSince]);
+      if (running && s.tool && now - s.tool.startedAt >= 30 * S) tools.push({name: s.tool.name, start: s.tool.startedAt, end: now});
       activity[s.id] = {bars, tools};
     });
 
@@ -1328,7 +1632,9 @@ globalThis.ArrakeenCore = (() => {
           movedSizes, middle, FORCES, DEFAULT_FORCES, parseForces, repulsion, nodeRadius, graphLinks, createGraph,
           syncGraph, heatAll, isWarm, isFading, stepFades, stepGraph, settleGraph, dragNode, dropNode, releaseNode,
           zoomAt, toWorld, fitView, revealView, hitNode, linkCurve, shortenRight, lineName, placeLabels, graphScene, graphSummary,
-          clamp, demoSnapshot};
+          DAY, MIN_SPAN, timeAt, xOfTime, viewAtNow, panTime, zoomTime, followClock, wheelMove, TIMELINE_KEYS, timelineKey, nowLabel,
+          dayText, timeTicks, timelineLanes, timeRuns, coveredTime, hitRun, laneAt, laneHeight, nameColumn, periodText, readoutPlace,
+          timelineSummary, clamp, demoSnapshot};
 })();
 </script>
 
@@ -1365,7 +1671,7 @@ const state = {
   forces: core.parseForces(saved.get("arrakeen.forces")),
 };
 
-/** Also for the graph and the timeline: nothing may move when this is false. */
+/** Also for the graph: nothing may move when this is false. */
 function motionAllowed() {
   return !state.paused && !state.reduced.matches && !document.hidden;
 }
@@ -1634,6 +1940,7 @@ function newRow(session) {
   row.sessionId = session.id;
   row.mark = newMark();
   row.name = make("div", "name one-line");
+  row.name.dir = "auto";
   row.age = make("div", "side");
   const sub = make("div", "sub one-line");
   row.word = make("span", "word");
@@ -1677,6 +1984,7 @@ function select(id) {
   render();
   $("rows").rowsByKey?.get(id)?.scrollIntoView({block: "nearest"});
   showInGraph(id);
+  showLane(id);
 }
 
 function clearFilters() {
@@ -2273,9 +2581,285 @@ document.addEventListener("click", event => {
   if (person?.sessionId) select(person.sessionId);
 });
 
-// ---------- timeline (a later step) ----------
+// ---------- timeline ----------
 
-function renderTimeline() {}
+const AXIS = 24;      // px above the lanes, as #time-scroll in the style
+const OPEN_END = 12;  // px behind the time scale, for the tips of open bars
+const timeCanvas = $("time-canvas"), brush = timeCanvas.getContext("2d"), timeScroll = $("time-scroll");
+const AXIS_FONT = `11.5px ${rootStyle.fontFamily}`, DATE_FONT = `650 11.5px ${rootStyle.fontFamily}`;
+
+const timeline = {
+  snapshot: null,   // the one the lanes were made from
+  lanes: [],
+  clock: null,      // "now" of the panel: whole seconds; stands still with paused motion and old data
+  view: null,
+  width: 0, height: 0, lane: 22,  // px: of the time scale, of the canvas, of one lane
+  at: null,         // the pointer: {x, y} on the canvas, {clientX, clientY}
+  wheel: null,      // kind and time of the last wheel event
+  drawn: "",
+};
+let grip = null;    // while a button is down: {id, x, y, view, scroll, moved}
+
+const isStale = () => document.body.classList.contains("stale");
+const axisWidths = new Map();
+function axisWidth(text) {  // measured in bold, so that dates fit too
+  let width = axisWidths.get(text);
+  if (width === undefined) {
+    if (axisWidths.size > 5000) axisWidths.clear();
+    ruler.font = DATE_FONT;
+    axisWidths.set(text, width = ruler.measureText(text).width);
+  }
+  return width;
+}
+
+/** The clock steps once a second. It stands still with old data, so open bars end at the last good data. */
+function stepTimeline(now, jump = false) {
+  const time = isStale() ? state.conn.collectedAt ?? now : Math.floor(now / 1000) * 1000;
+  if (timeline.clock === null || !state.paused || jump) timeline.clock = time;
+  timeline.view = !timeline.view ? core.viewAtNow(timeline.clock)
+    : jump ? core.viewAtNow(timeline.clock, timeline.view.span)
+    : core.followClock(timeline.view, timeline.clock, timeline.width, 1 / (devicePixelRatio || 1));
+}
+
+function renderTimeline(now) {
+  const {snapshot} = state, any = Boolean(snapshot?.sessions.length);
+  if (!snapshot) timeline.clock = timeline.view = null;
+  if (snapshot !== timeline.snapshot) {
+    timeline.snapshot = snapshot;
+    timeline.lanes = snapshot ? core.timelineLanes(snapshot) : [];
+    timeline.drawn = "";
+  }
+  setHidden($("time-area"), !any);
+  setHidden($("time-key"), !any);
+  setHidden($("time-now"), !any);
+  setHidden($("time-empty"), any);
+  setText($("time-empty"), snapshot ? "No sessions in the last 24 hours." : "No data yet.");
+  if (!any) {
+    setText($("time-summary"), "");
+    return setHidden($("time-readout"), true);
+  }
+  stepTimeline(now);
+  syncList($("time-lanes"), timeline.lanes, lane => lane.session.id, () => {
+    const row = make("div");
+    row.mark = newMark();
+    row.name = make("span", "name one-line");
+    row.name.dir = "auto";
+    row.append(row.mark, row.name);
+    return row;
+  }, (row, {session}) => {
+    row.sessionId = session.id;
+    setMark(row.mark, session.status);
+    setText(row.name, session.name ?? DASH);
+    setAttr(row, "title", session.name);
+  });
+  fitTimeline();
+  showTimeline();
+}
+
+/** Take over the size of the panel. */
+function fitTimeline() {
+  const area = $("time-area"), {clientHeight: height} = area;
+  if (!height) return;
+  const lane = core.laneHeight(height - AXIS, timeline.lanes.length);
+  area.style.setProperty("--lane", `${lane}px`);
+  const whole = timeScroll.clientWidth, names = core.nameColumn(whole);  // after the lanes: without the scrollbar
+  area.style.setProperty("--names", `${names}px`);
+  Object.assign(timeline, {lane, height, width: Math.max(0, whole - names - OPEN_END)});
+}
+
+/** Everything that depends on the view, the pointer and the selection. */
+function showTimeline() {
+  const {view, clock, lanes} = timeline;
+  if (!view || !lanes.length || document.hidden) return;
+  const stale = isStale(), button = $("time-now"), over = grip?.moved ? null : pointedLane();
+  setText(button, core.nowLabel(view, state.paused, stale));
+  setAttr(button, "aria-pressed", view.follow && !state.paused && !stale);
+  setAttr(button, "title", state.paused ? "Motion is paused, so the timeline does not follow the clock" : null);
+  button.classList.toggle("away", !view.follow);
+  setText($("time-day"), core.dayText(new Date(view.end - view.span)));
+  setText($("time-summary"), core.timelineSummary(lanes, view, clock));
+  for (const [i, row] of [...$("time-lanes").children].entries()) {
+    const {session} = lanes[i];
+    setAttr(row, "class", `lane is-${session.status}${session.id === state.selectedId ? " chosen" : ""}${session === over?.session ? " over" : ""}`);
+  }
+  const look = JSON.stringify([view, stale, timeline.width, timeline.height, timeline.lane, timeScroll.scrollTop, devicePixelRatio, over && timeline.at.x]);
+  if (look !== timeline.drawn && timeline.width) {
+    timeline.drawn = look;
+    drawTimeline(stale, over);
+  }
+  showReadout(over);
+}
+
+function pointedLane() {
+  const {at, lane, lanes, width} = timeline;
+  if (!at || at.x > width) return null;
+  return lanes[core.laneAt(at.y - AXIS, timeScroll.scrollTop, lane, lanes.length)] ?? null;
+}
+
+function drawTimeline(stale, over) {
+  const {view, clock, width, height, lane, lanes, at} = timeline, scale = devicePixelRatio || 1, full = width + OPEN_END;
+  const pixels = [Math.round(full * scale), Math.round(height * scale)];
+  if (timeCanvas.width !== pixels[0] || timeCanvas.height !== pixels[1]) {
+    [timeCanvas.width, timeCanvas.height] = pixels;
+    timeCanvas.style.width = `${full}px`;
+    timeCanvas.style.height = `${height}px`;
+  }
+  brush.setTransform(scale, 0, 0, scale, 0, 0);
+  brush.clearRect(0, 0, full, height);
+  const snap = value => Math.round(value * scale) / scale;  // whole device pixels are crisp
+  const box = (x0, y, x1, h) => brush.fillRect(snap(x0), snap(y), Math.max(1 / scale, snap(x1) - snap(x0)), snap(h));
+
+  brush.textBaseline = "middle";
+  for (const tick of core.timeTicks(view, width, axisWidth)) {
+    brush.fillStyle = color[tick.major ? "handle" : "line"];
+    brush.globalAlpha = tick.major ? 1 : 0.6;
+    box(tick.x, AXIS - (tick.label ? 5 : 3), snap(tick.x) + 1, height);
+    brush.globalAlpha = 1;
+    if (!tick.label) continue;
+    brush.font = tick.major ? DATE_FONT : AXIS_FONT;
+    brush.fillStyle = color[tick.major ? "ink" : "soft"];
+    brush.textAlign = "center";
+    brush.fillText(tick.label, (tick.left + tick.right) / 2, 10);
+  }
+
+  brush.save();
+  brush.beginPath();
+  brush.rect(0, AXIS, full, height - AXIS);
+  brush.clip();
+  const bar = Math.round(lane / 2), first = Math.floor(timeScroll.scrollTop / lane);
+  for (let i = first; i < lanes.length; i++) {
+    const top = AXIS + i * lane - timeScroll.scrollTop, middle = top + lane / 2, {session, bars, tools} = lanes[i];
+    if (top > height) break;
+    brush.globalAlpha = session.status === "ended" ? 0.5 : 1;
+    for (const run of core.timeRuns(bars, view, width, clock, true)) {
+      brush.fillStyle = color[run.open ? "spice" : "handle"];
+      box(run.x0, middle - bar / 2, run.x1, bar);
+      if (!run.open || !view.follow || stale) continue;
+      brush.beginPath();  // the open end: a tip that points on
+      brush.moveTo(width, snap(middle - bar / 2));
+      brush.lineTo(width + bar * 0.7, middle);
+      brush.lineTo(width, snap(middle - bar / 2) + bar);
+      brush.fill();
+    }
+    for (const run of core.timeRuns(tools, view, width, clock)) {
+      brush.fillStyle = color.ink;
+      box(run.x0, middle - 1, run.x1, 2);
+    }
+  }
+  brush.globalAlpha = 1;
+  if (over) {
+    brush.fillStyle = color.shade;
+    box(at.x, AXIS, at.x + 1, height);
+  }
+  brush.restore();
+}
+
+function showReadout(lane) {
+  const box = $("time-readout"), {at, view, clock, width} = timeline;
+  setHidden(box, !lane);
+  if (!lane) return;
+  const seconds = view.span / width < 5000, [name, time, turn, tool] = box.children;
+  setText(name, core.lineName(lane.session.name));
+  setText(time, core.clock(core.timeAt(view, at.x, width), clock, seconds));
+  for (const [node, what, runs] of [[turn, "turn", core.timeRuns(lane.bars, view, width, clock, true)],
+                                    [tool, "tool", core.timeRuns(lane.tools, view, width, clock)]]) {
+    const items = core.hitRun(runs, at.x, view, width, clock);
+    setHidden(node, !items);
+    if (items) setText(node, core.periodText(items, what, clock, seconds));
+  }
+  const place = core.readoutPlace(at.clientX, at.clientY, box.offsetWidth, box.offsetHeight, innerWidth);
+  box.style.transform = `translate(${Math.round(place.left)}px, ${Math.round(place.top)}px)`;
+}
+
+/** Scroll the lanes, not the page, until the lane is visible. */
+function showLane(id) {
+  const {lane, height, lanes} = timeline, top = lanes.findIndex(({session}) => session.id === id) * lane;
+  if (top < 0 || !height) return;
+  timeScroll.scrollTop = core.clamp(timeScroll.scrollTop, top + lane - (height - AXIS), top);
+}
+
+function setTimeView(view) {
+  timeline.view = view;
+  showTimeline();
+}
+
+function goToNow() {
+  stepTimeline(Date.now(), true);  // asked for, so also while motion is paused
+  showTimeline();
+}
+
+$("time-now").addEventListener("click", goToNow);
+$("time-lanes").addEventListener("click", event => {
+  const row = event.target.closest(".lane");
+  if (row) select(row.sessionId);
+});
+timeScroll.addEventListener("scroll", showTimeline);
+
+$("time-area").addEventListener("keydown", event => {
+  const move = core.timelineKey(event), {view, width, clock, lane} = timeline;
+  if (!move || !view) return;
+  event.preventDefault();
+  if (move.now) goToNow();
+  else if (move.scroll) timeScroll.scrollTop += move.scroll * lane;
+  else if (move.pan) setTimeView(core.panTime(view, move.pan * width, width, clock));
+  else setTimeView(core.zoomTime(view, view.follow ? width : width / 2, width, move.zoom, clock));
+});
+
+timeCanvas.addEventListener("wheel", event => {
+  const {view, width, clock} = timeline, move = core.wheelMove(event, width, timeline.wheel);
+  // On a small screen the page scrolls; there the wheel zooms only with Ctrl, as in the graph.
+  if (move.kind === "zoom" && !event.ctrlKey && getComputedStyle(document.body).overflowY === "auto") return;
+  event.preventDefault();
+  timeline.wheel = {kind: move.kind, at: event.timeStamp};
+  if (grip) return;
+  timeline.at = pointAt(event);
+  setTimeView(move.kind === "pan" ? core.panTime(view, move.px, width, clock)
+    : core.zoomTime(view, core.clamp(event.offsetX, 0, width), width, move.factor, clock));
+}, {passive: false});
+
+// A pinch, or Ctrl+wheel, beside the lanes would make the whole page larger.
+$("time-area").addEventListener("wheel", event => { if (event.ctrlKey) event.preventDefault(); }, {passive: false});
+
+const pointAt = event => ({x: event.offsetX, y: event.offsetY, clientX: event.clientX, clientY: event.clientY});
+
+timeCanvas.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || grip) return;
+  timeCanvas.setPointerCapture(event.pointerId);
+  timeline.at = pointAt(event);
+  grip = {id: event.pointerId, x: event.offsetX, y: event.offsetY, view: timeline.view, scroll: timeScroll.scrollTop, moved: false};
+});
+timeCanvas.addEventListener("pointermove", event => {
+  if (grip && event.pointerId !== grip.id) return;
+  timeline.at = pointAt(event);
+  if (!grip) return showTimeline();
+  const dx = event.offsetX - grip.x, dy = event.offsetY - grip.y;
+  if (!grip.moved && Math.hypot(dx, dy) < 4) return;
+  grip.moved = true;
+  timeCanvas.classList.add("moving");
+  if (event.pointerType === "touch") timeScroll.scrollTop = grip.scroll - dy;  // a finger has no wheel
+  setTimeView(core.panTime(grip.view, -dx, timeline.width, timeline.clock, 8));
+});
+timeCanvas.addEventListener("pointerup", event => {
+  if (event.pointerId !== grip?.id || grip.moved) return;
+  const lane = pointedLane();
+  if (lane) select(lane.session.id);
+});
+timeCanvas.addEventListener("lostpointercapture", event => {
+  grip = null;
+  timeCanvas.classList.remove("moving");
+  if (event.pointerType === "touch") timeline.at = null;
+  showTimeline();
+});
+timeCanvas.addEventListener("pointerleave", () => {
+  if (grip) return;
+  timeline.at = null;
+  showTimeline();
+});
+
+new ResizeObserver(() => {
+  fitTimeline();
+  showTimeline();
+}).observe($("time-area"));
 
 // ---------- messages ----------
 
@@ -2342,11 +2926,13 @@ function setForces(forces) {
 }
 $("default-forces").addEventListener("click", () => setForces({...core.DEFAULT_FORCES}));
 
-for (const [key, , text] of core.SHORTCUTS) {
+function addKeys(list, keys, text) {
   const term = make("dt");
-  term.append(make("kbd", "", {" ": "Space", Escape: "Esc"}[key] ?? key));
-  $("keys").append(term, make("dd", "", text));
+  for (const key of keys) term.append(make("kbd", "", {" ": "Space", Escape: "Esc"}[key] ?? key), " ");
+  list.append(term, make("dd", "", text));
 }
+for (const [key, , text] of core.SHORTCUTS) addKeys($("keys"), [key], text);
+for (const [keys, text] of core.TIMELINE_KEYS) addKeys($("time-keys"), keys.split(" "), text);
 
 function renderSettings() {
   if (!$("settings").open) return;
