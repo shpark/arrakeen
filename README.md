@@ -50,6 +50,12 @@ no API request.
 Then open the address that `url` prints on the remote machine. With different numbers the server answers 403,
 because it checks the `Host` header.
 
+**From Claude Code.** The skill in `skills/open-arrakeen` lets a session start Arrakeen and help when the page is
+empty, without seeing the token. Install it from this folder, and run this again after moving the folder:
+
+    mkdir -p ~/.claude/skills/open-arrakeen
+    sed "s#/path/to/arrakeen#$PWD#" skills/open-arrakeen/SKILL.md > ~/.claude/skills/open-arrakeen/SKILL.md
+
 ## Shortcuts
 
 | Key | Action |
