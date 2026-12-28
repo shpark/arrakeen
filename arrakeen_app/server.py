@@ -1,7 +1,10 @@
-"""The local web server: one page, one snapshot, one event stream. Nothing controls sessions."""
+"""The local web server: one page, one snapshot, one event stream, and the notices.
+
+Only notices can be changed. Nothing controls sessions."""
 
 import hmac
 import json
+import re
 import secrets
 import select
 import socket
@@ -13,7 +16,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import NamedTuple
 
+from arrakeen_app import notices
+
 INDEX = Path(__file__).resolve().parent.parent / "index.html"
+MAX_REQUEST_BODY = 16 * 1024
 
 COMMON_HEADERS = {
     "Cache-Control": "no-store",
@@ -128,6 +134,27 @@ class Hub:
             return self.state
 
 
+# ---------- notices ----------
+
+class NoticeFeed:
+    """The notices as JSON for all clients. Reads the file only after it changed."""
+
+    def __init__(self, store):
+        self.store = store
+        self._seen = None    # the file's signature when it was last read
+        self._body = None
+        self._lock = threading.Lock()
+
+    def body(self):
+        with self._lock:
+            # Taken before reading: a change in between is noticed the next time.
+            signature = self.store.signature()
+            if self._body is None or signature != self._seen:
+                self._body = json.dumps(self.store.snapshot()).encode()
+                self._seen = signature
+            return self._body
+
+
 # ---------- HTTP ----------
 
 class Server(ThreadingHTTPServer):
@@ -136,12 +163,14 @@ class Server(ThreadingHTTPServer):
     request_queue_size = 32
 
     def __init__(self, port, token, hub, heartbeat=5.0, request_timeout=10.0,
-                 max_connections=64):
+                 max_connections=64, store=None):
         self.max_connections = max_connections
-        self._head_deadlines = {}  # open connection -> when its request head must be complete
+        self._deadlines = {}  # open connection -> when its request must have arrived
         self._lock = threading.Lock()
         self.token = token
         self.hub = hub
+        self.store = store or notices.Store(notices.default_folder(), report=log)
+        self.feed = NoticeFeed(self.store)
         self.heartbeat = heartbeat
         self.request_timeout = request_timeout
         super().__init__(("127.0.0.1", port), Handler)
@@ -154,9 +183,9 @@ class Server(ThreadingHTTPServer):
 
     def process_request(self, request, client_address):
         with self._lock:
-            full = len(self._head_deadlines) >= self.max_connections
+            full = len(self._deadlines) >= self.max_connections
             if not full:
-                self._head_deadlines[request] = time.monotonic() + self.request_timeout
+                self._deadlines[request] = time.monotonic() + self.request_timeout
         if full:  # without a cap, idle connections could use up all file descriptors
             self.shutdown_request(request)
         else:
@@ -164,18 +193,20 @@ class Server(ThreadingHTTPServer):
 
     def shutdown_request(self, request):
         with self._lock:
-            self._head_deadlines.pop(request, None)
+            self._deadlines.pop(request, None)
         super().shutdown_request(request)
 
-    def head_complete(self, request):
+    def expect_more(self, request, more):
+        """Start the time limit for a request body, or end the limit: the request is complete."""
         with self._lock:
-            self._head_deadlines[request] = float("inf")
+            self._deadlines[request] = (time.monotonic() + self.request_timeout if more
+                                        else float("inf"))
 
     def service_actions(self):
         """Called at least twice a second. Cuts off clients that send their request in tiny
         pieces: the socket timeout alone starts again with every byte."""
         with self._lock:
-            for request, deadline in self._head_deadlines.items():
+            for request, deadline in self._deadlines.items():
                 if time.monotonic() > deadline:
                     try:
                         request.shutdown(socket.SHUT_RDWR)
@@ -204,7 +235,7 @@ class Handler(BaseHTTPRequestHandler):
         raise AttributeError(name)
 
     def dispatch(self):
-        self.server.head_complete(self.connection)
+        self.server.expect_more(self.connection, False)
         try:
             path = self.path.partition("?")[0]
             refusal = self.refusal(path)
@@ -238,6 +269,8 @@ class Handler(BaseHTTPRequestHandler):
             sites = self.headers.get_all("Sec-Fetch-Site", [])
             if any(site.strip().lower() == "cross-site" for site in sites):
                 return 403
+            if self.command == "POST" and any(site != "same-origin" for site in sites):
+                return 403
             given = self.headers.get_all("Authorization", [])
             expected = f"Bearer {self.server.token}".encode()
             if len(given) != 1 or not hmac.compare_digest(given[0].encode(), expected):
@@ -262,6 +295,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def answer_json(self, status, body, headers=None):
         self.answer(status, "application/json", body, headers)
+
+    def answer_problem(self, status, text):
+        self.answer_json(status, json.dumps({"error": text}).encode())
 
     def send_error(self, code, message=None, explain=None):
         """Also called by the base class for broken requests. Its texts can quote the request."""
@@ -292,8 +328,52 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.answer_json(200, state.body)
 
+    def get_notices(self):
+        self.answer_json(200, self.server.feed.body())
+
+    def post_notice_action(self):
+        request = self.read_json()
+        if request is None:
+            return
+        key, action = request.get("key"), request.get("action")
+        if not isinstance(key, str) or not isinstance(action, str):
+            self.answer_problem(400, "`key` and `action` must be strings.")
+            return
+        try:
+            notice, token = self.server.store.act(key, action, request.get("until"),
+                                                  request.get("undoToken"))
+        except notices.NoticeError as error:
+            self.answer_problem(NOTICE_ERRORS[error.reason], str(error))
+            return
+        self.answer_json(200, json.dumps({"notice": notice, "undoToken": token}).encode())
+
+    def read_json(self):
+        """The JSON object in the request body. None when the request was refused."""
+        types = self.headers.get_all("Content-Type", [])
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(types) != 1 or types[0].partition(";")[0].strip().lower() != "application/json":
+            self.send_error(415)
+        elif "Transfer-Encoding" in self.headers or not lengths:
+            self.send_error(411)
+        elif len(lengths) != 1 or not re.fullmatch("[0-9]{1,18}", lengths[0]):
+            self.send_error(400)
+        elif int(lengths[0]) > MAX_REQUEST_BODY:
+            self.send_error(413)
+        else:
+            self.server.expect_more(self.connection, True)
+            body = self.rfile.read(int(lengths[0]))
+            self.server.expect_more(self.connection, False)
+            try:
+                data = json.loads(body) if len(body) == int(lengths[0]) else None
+            except (ValueError, RecursionError):
+                data = None
+            if isinstance(data, dict):
+                return data
+            self.send_error(400)
+        return None
+
     def get_events(self):
-        """Events: `snapshot` (also after a problem ended), `problem`, `heartbeat`."""
+        """Events: `snapshot` (also after a problem ended), `problem`, `notices`, `heartbeat`."""
         hub = self.server.hub
         if not hub.join():
             self.send_error(503)
@@ -302,6 +382,7 @@ class Handler(BaseHTTPRequestHandler):
             self.start_answer(200, "text/event-stream")
             seen = State()
             state = hub.state
+            seen_notices = None
             next_heartbeat = 0
             while not self.client_left():
                 recovered = seen.problem and not state.problem
@@ -309,6 +390,11 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_event("snapshot", state.body)
                 if state.problem and state.problem != seen.problem:
                     self.send_event("problem", json.dumps({"message": state.problem}).encode())
+                # Looked at once a second at least, whatever the collector does.
+                current_notices = self.server.feed.body()
+                if current_notices != seen_notices:
+                    self.send_event("notices", current_notices)
+                    seen_notices = current_notices
                 if time.monotonic() >= next_heartbeat:
                     # Sent by this thread, so it keeps coming when the collector hangs.
                     times = {"at": int(time.time() * 1000), "collectedAt": hub.state.collected_at}
@@ -335,4 +421,7 @@ ROUTES = {
     "/": {"GET": Handler.get_index},
     "/api/snapshot": {"GET": Handler.get_snapshot},
     "/api/events": {"GET": Handler.get_events},
+    "/api/notices": {"GET": Handler.get_notices},
+    "/api/notices/action": {"POST": Handler.post_notice_action},
 }
+NOTICE_ERRORS = {"refused": 400, "unknown": 404, "conflict": 409, "unavailable": 503}

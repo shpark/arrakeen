@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
+from arrakeen_app.notices import Store
 from arrakeen_app.server import Hub, Server
 from test_collector import MINUTE, NOW, CollectorCase, assistant, user
 
@@ -94,7 +95,10 @@ class ServerCase(CollectorCase):
     def serve(self, collector=None, max_streams=16, interval=0.02, **options):
         self.fake = collector or FakeCollector()
         self.hub = Hub(self.fake, interval, max_streams)
-        self.server = Server(0, TOKEN, self.hub, **options)
+        self.state = self.dir.parent / "state"
+        self.state.mkdir(exist_ok=True)
+        self.store = Store(self.state)
+        self.server = Server(0, TOKEN, self.hub, store=self.store, **options)
         self.port = self.server.port
         self.log = io.StringIO()
         redirect = contextlib.redirect_stderr(self.log)
@@ -331,9 +335,10 @@ class EventTest(ServerCase):
         self.serve(heartbeat=0.1)
         stream = self.stream()
         self.assertEqual(stream.wait_for("snapshot")["sessions"], [])
-        first, second = stream.event(), stream.event()
-        self.assertEqual((first[0], second[0]), ("heartbeat", "heartbeat"))
-        self.assertGreater(second[1]["collectedAt"], first[1]["collectedAt"] or 0)
+        events = [stream.event() for _ in range(4)]
+        self.assertLessEqual({name for name, _ in events}, {"heartbeat", "notices"})
+        beats = [data for name, data in events if name == "heartbeat"]
+        self.assertGreater(beats[-1]["collectedAt"], beats[0]["collectedAt"] or 0)
         self.fake.content = {"sessions": ["new\nline"]}
         self.assertEqual(stream.wait_for("snapshot")["sessions"], ["new\nline"])
 
@@ -448,6 +453,159 @@ class EventTest(ServerCase):
             except (ConnectionError, IndexError):  # still full
                 return False
         self.eventually(works)
+
+
+class NoticeTest(ServerCase):
+    PATH = "/api/notices/action"
+
+    def act(self, data, auth=AUTH, content_type="application/json", extra=(), length=None):
+        body = data if isinstance(data, bytes) else json.dumps(data).encode()
+        lines = [f"Content-Length: {len(body) if length is None else length}", *extra]
+        if content_type:
+            lines.append(f"Content-Type: {content_type}")
+        return self.raw(self.request_bytes(self.PATH, "POST", auth, extra=lines) + body)
+
+    def raw(self, data):
+        # An answer that comes before the body was read can end with a reset.
+        sock = self.connect()
+        sock.sendall(data)
+        answer = b""
+        with contextlib.suppress(ConnectionResetError):
+            while (part := sock.recv(65536)):
+                answer += part
+        return Answer(answer)
+
+    def test_get(self):
+        self.serve()
+        answer = self.get("/api/notices")
+        self.assertEqual((answer.status, answer.headers["content-type"]), (200, "application/json"))
+        self.assertEqual(json.loads(answer.body), {"v": 1, "notices": [], "problem": None})
+        notice = self.store.post("todo", "Pay the bill", key="bill")
+        self.assertEqual(json.loads(self.get("/api/notices").body)["notices"], [notice])
+        self.assertEqual(self.get("/api/notices", auth=None).status, 401)
+        self.assertEqual(self.fake.rounds, 0)  # no collecting for this
+
+    def test_actions(self):
+        self.serve()
+        notice = self.store.post("todo", "Pay the bill", key="bill")
+        until = notice["createdAt"] + 3_600_000
+        for request, change in (
+                ({"action": "snooze", "until": until}, {"snoozedUntil": until}),
+                ({"action": "unsnooze"}, {"snoozedUntil": None}),
+                ({"action": "done"}, {"status": "done"})):
+            answer = self.act({"key": "bill", **request})
+            data = json.loads(answer.body)
+            self.assertEqual((answer.status, set(data)), (200, {"notice", "undoToken"}))
+            self.assertEqual(data["notice"], data["notice"] | change)
+        undo = {"key": "bill", "action": "undo", "undoToken": data["undoToken"]}
+        self.assertEqual(json.loads(self.act(undo).body), {"notice": notice, "undoToken": None})
+        again = self.act(undo)
+        self.assertEqual(again.status, 409)
+        self.assertIn("changed since", json.loads(again.body)["error"])
+        self.assertEqual(self.act({"key": "x", "action": "done"}).status, 404)
+        with self.store._locked():
+            self.store.lock_timeout = 0.05
+            self.assertEqual(self.act({"key": "bill", "action": "done"}).status, 503)
+
+    def test_who_may_post(self):
+        self.serve()
+        self.store.post("todo", "Pay the bill", key="bill")
+        good = {"key": "bill", "action": "done"}
+        own = f"Origin: http://127.0.0.1:{self.port}"
+        for status, options in (
+                (401, {"auth": None}), (401, {"auth": "Bearer x"}),
+                (403, {"extra": ["Origin: http://evil.example"]}),
+                (403, {"extra": ["Origin: null"]}),
+                (403, {"extra": [own, "Sec-Fetch-Site: same-site"]}),
+                (403, {"extra": [own, "Sec-Fetch-Site: cross-site"]}),
+                (403, {"extra": ["Sec-Fetch-Site: none"]}),
+                (415, {"content_type": None}), (415, {"content_type": "text/plain"}),
+                (415, {"extra": ["Content-Type: text/plain"]})):
+            with self.subTest(status=status, options=options):
+                self.assertEqual(self.act(good, **options).status, status)
+        self.assertEqual(self.store.read()[0]["status"], "open")
+        answer = self.get(self.PATH)
+        self.assertEqual((answer.status, answer.headers["allow"]), (405, "POST"))
+        self.assertEqual(self.get("/api/notices", method="POST").status, 405)
+        self.assertEqual(self.act(good, extra=[own, "Sec-Fetch-Site: same-origin"],
+                                  content_type="application/json; charset=utf-8").status, 200)
+
+    def test_bad_bodies(self):
+        self.serve()
+        for body in (b"", b"{", b"\xff", b"[]", b"[" * 16_000, {}, {"key": 1, "action": "done"},
+                     {"key": "k", "action": ["done"]}, {"key": "k", "action": "delete"}):
+            with self.subTest(body=body):
+                self.assertEqual(self.act(body).status, 400)
+        self.assertEqual(self.act(b"{}", length="-1").status, 400)
+        self.assertEqual(self.act(b"{}", extra=["Content-Length: 5"]).status, 400)
+        self.assertEqual(self.act(b"{}", length=16 * 1024 + 1).status, 413)
+        self.assertEqual(self.act(b" " * (16 * 1024)).status, 400)  # read, but not JSON
+        self.assertEqual(self.act(b"{}", extra=["Transfer-Encoding: chunked"]).status, 411)
+        self.assertEqual(self.get(self.PATH, method="POST",
+                                  extra=["Content-Type: application/json"]).status, 411)
+        self.assertEqual(self.log.getvalue(), "")
+
+    def test_body_in_tiny_pieces_times_out(self):
+        self.serve(request_timeout=0.3)
+        sock = self.connect()
+        sock.sendall(self.request_bytes(self.PATH, "POST", extra=[
+            "Content-Type: application/json", "Content-Length: 16000"]))
+        start = time.monotonic()
+        with self.assertRaises(ConnectionError):
+            while time.monotonic() - start < 5:
+                sock.sendall(b" ")
+                time.sleep(0.05)
+        self.assertLess(time.monotonic() - start, 3)
+        self.assertEqual(self.log.getvalue(), "")
+
+    def test_events(self):
+        self.serve(heartbeat=0.05)
+        stream = self.stream()
+        self.assertEqual(stream.wait_for("notices"), {"v": 1, "notices": [], "problem": None})
+        notice = self.store.post("read", "Read it", "two\nlines")
+        self.assertEqual(stream.wait_for("notices")["notices"], [notice])
+        names = [stream.event()[0] for _ in range(5)]
+        self.assertNotIn("notices", names)  # only when changed
+        (self.state / "notices.json").write_text("{")
+        self.assertIn("damaged", stream.wait_for("notices")["problem"])
+        self.store.post("read", "Read it")
+        self.assertIn("was kept", stream.wait_for("notices")["problem"])
+        for kept in self.state.glob("notices.damaged-*"):
+            kept.unlink()  # as the text says; notices.json itself stays the same
+        self.assertIsNone(stream.wait_for("notices")["problem"])
+
+    def test_works_while_the_collector_fails_or_hangs(self):
+        self.serve()
+        self.fake.error = OSError()
+        stream = self.stream()
+        self.assertLessEqual({"notices", "problem"}, {stream.event()[0] for _ in range(3)})
+        self.fake.gate.clear()
+        start = time.monotonic()
+        self.store.post("read", "Read it")
+        self.assertEqual(len(stream.wait_for("notices")["notices"]), 1)
+        self.assertLess(time.monotonic() - start, 2)
+        self.assertEqual(len(json.loads(self.get("/api/notices").body)["notices"]), 1)
+        self.fake.gate.set()
+
+    def test_file_is_watched_only_for_clients_and_read_once(self):
+        self.serve(heartbeat=0.02)
+        looks, reads = [], []
+        signature, snapshot = self.store.signature, self.store.snapshot
+        self.store.signature = lambda: looks.append(1) or signature()
+        self.store.snapshot = lambda: reads.append(1) or snapshot()
+        time.sleep(0.1)
+        self.assertEqual(looks, [])
+        streams = [self.stream() for _ in range(3)]
+        for stream in streams:
+            stream.wait_for("notices")
+        self.eventually(lambda: len(looks) > 10)
+        self.assertEqual(len(reads), 1)
+        for stream in streams:
+            stream.close()
+        self.eventually(lambda: self.hub.streams == 0)
+        count = len(looks)
+        time.sleep(0.2)
+        self.assertEqual(len(looks), count)
 
 
 class CommandTest(CollectorCase):

@@ -72,3 +72,32 @@ hundreds of MB, so stream, never load a whole file. Keep only bounded state in m
   the session is working, else at its last row. tools: calls of 30 s or longer.
 - lastPrompt/lastReply: 600 chars; tool.summary: 160; message text: 1000; ellipsis when cut.
 - Bars and tools that began before the window keep their true start: the page must clip them.
+
+## Events (GET /api/events, server-sent events, one JSON object per event)
+- `snapshot`: the snapshot above; when it changed, and after a problem ended.
+- `problem` {message}: collecting fails; the last snapshot stays valid but old.
+- `notices`: the same object as GET /api/notices; on connect and within about a second of a change.
+  Independent of the collector.
+- `heartbeat` {at, collectedAt}: every 5 s, also while the collector hangs.
+
+## Notices
+Stored in `notices.json` in the state folder, written by `notices.py` (agents) and the page (user).
+
+    GET /api/notices -> {v:1, notices:[notice], problem:str|null}
+    notice: {key, kind:"todo|read", title, body, priority:"high|normal|low", links:[https url],
+             source, createdAt, updatedAt, count, status:"open|done", doneAt|null, snoozedUntil|null}
+    POST /api/notices/action {key, action:"done|reopen|snooze|unsnooze|undo", until?, undoToken?}
+      -> 200 {notice, undoToken:str|null}   or an error status with {error:str}
+- `problem`: the file is unusable (then notices is empty), or a damaged one was put aside. For the user.
+- Snoozed means open and snoozedUntil > now. The value stays when that time has passed.
+- updatedAt changes only when a post changed the content (kind, title, body, priority, links).
+  Identical posts raise count only; user actions change neither.
+- A post reopens a done notice only if the content changed. It wakes a snoozed one only if the
+  priority rises to high.
+- undoToken is null when the action changed nothing. Any later post or action on the notice ends it.
+- Errors: 400 bad request, 404 unknown key, 409 not possible (undo too late, snoozing a done notice),
+  411/413/415 body rules, 503 locked, full or no access. Bodies up to 16 KB, `application/json` only.
+- Every change happens under a lock on `notices.lock` and replaces the whole file, so reading needs
+  no lock. Damaged files are kept as `notices.damaged-<time>.json` by the next change.
+- Limits: title 200, body 4000, source 100 characters, 5 links, 1000 notices. Done notices go after
+  30 days, or earlier (oldest first) when room is needed.

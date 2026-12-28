@@ -200,6 +200,52 @@
   .clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; }
   #message-rows .text { max-width: 100ch; }
 
+  /* notices: over the right side of the page, which stays usable beside it */
+  #open-notices { position: relative; }
+  .dot { display: inline-block; border: 4px solid var(--shade); border-radius: 50%; }  /* a border also shows in forced colours */
+  #open-notices .dot { position: absolute; top: -5px; right: -5px; border-width: 5px; outline: 2px solid var(--sand-4); }
+  #notice-panel { position: fixed; z-index: 2; top: var(--notice-top, 52px); right: 0; width: min(440px, 100vw); max-height: calc(100dvh - var(--notice-top, 52px));
+    background: var(--sand-1); border: solid var(--soft); border-width: 0 0 1px 1px; border-end-start-radius: 8px; box-shadow: -6px 6px 18px rgb(46 38 24 / .16); }
+  #notice-panel > header { padding-bottom: 5px; }
+  #notice-news { margin-inline-start: auto; background: var(--ink); border-color: var(--ink); color: var(--sand-1); }
+  #notice-news:hover { background: var(--soft); }
+  #notice-views { display: flex; gap: 4px; padding: 0 16px 10px; }
+  #notice-views button { border: 1px solid transparent; background: var(--sand-2); border-radius: 5px; padding: 2px 9px; }
+  #notice-views button:hover:not([aria-pressed="true"]) { border-color: var(--line); }
+  #notice-views [aria-pressed="true"] { background: var(--sand-3); border-color: var(--ink); }
+  #notice-scroll { padding: 2px 16px 14px; }
+  #notice-scroll:focus-visible { outline-offset: -2px; }
+  #notice-scroll section + section { margin-top: 14px; }
+  #notice-scroll h3 { margin-bottom: 6px; }
+  #notice-scroll h3 span { font-weight: 400; color: var(--soft); margin-left: 4px; }
+  #notice-scroll .stack { gap: 6px; }
+  .notice { background: var(--sand-2); border-radius: 5px; padding: 9px 12px 10px; }
+  .notice:focus-visible { outline-offset: -2px; }
+  .notice h4 { margin: 0; font-size: 14px; font-weight: 650; unicode-bidi: plaintext; }
+  .notice-meta { display: flex; align-items: baseline; gap: 10px; margin-top: 2px; font-size: 12.5px; color: var(--soft); white-space: nowrap; }
+  .notice-meta > * { flex: none; }
+  .notice-meta .one-line { flex: 0 1 auto; unicode-bidi: isolate; }
+  .fresh { color: var(--ink); font-weight: 600; }
+  .fresh .dot { margin-inline-end: 5px; vertical-align: 1px; }
+  .rank { border: 1px solid var(--soft); border-radius: 4px; padding: 0 6px; font-weight: 600; line-height: 17px; }
+  .rank.is-high { background: var(--ink); border-color: var(--ink); color: var(--sand-1); }
+  .rank.is-low { border-style: dashed; font-weight: 400; }
+  .notice .text { margin-top: 6px; }
+  .notice .clamped { -webkit-line-clamp: 6; white-space: pre-wrap; }
+  .notice .links { margin-top: 6px; }
+  .notice .links a { display: block; }
+  .notice .error { margin-top: 7px; font-weight: 600; }
+  .notice-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 9px; min-height: 28px; }
+  .notice-acts [aria-expanded="true"] { background: var(--sand-1); }
+  .notice-acts .said { margin-inline-end: auto; }
+  .notice.handled h4, .notice.handled .text { color: var(--soft); }  /* what is left to do stands out */
+  .notice.handled .said { font-weight: 600; }
+  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+  .choices .button { display: grid; text-align: start; line-height: 1.35; padding-block: 3px; }
+  .choices .button:last-child:nth-child(odd) { grid-column: 1 / -1; }  /* without "This evening" */
+  #notice-panel .button { user-select: none; }
+  #notice-foot { padding: 8px 16px; background: var(--sand-3); font-size: 12.5px; overflow-wrap: anywhere; }
+
   dialog { border: 1px solid var(--soft); border-radius: 8px; background: var(--sand-1); color: var(--ink); padding: 20px 24px; width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; }
   dialog::backdrop { background: rgb(46 38 24 / .35); }
   dialog h2 { font-size: 19px; margin-bottom: 12px; }
@@ -231,6 +277,11 @@
     #time-canvas { touch-action: pan-y; }
     #graph { height: 60vh; min-height: 260px; }
     #graph-canvas { touch-action: pan-y; }
+    #actions { flex-wrap: wrap; }
+    .notice-meta { flex-wrap: wrap; row-gap: 0; }
+    .notice-meta .one-line { max-width: 100%; }
+    #notice-panel { inset: 0; width: auto; max-height: none; border: 0; border-radius: 0; }
+    body:has(#notice-panel:not([hidden])) { overflow: hidden; }  /* the page behind it must not scroll */
   }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 </style>
@@ -242,7 +293,7 @@
   <div id="actions">
     <span id="chip"></span>
     <button class="button" id="open-warnings" type="button" hidden></button>
-    <span id="notify-slot"></span><!-- place for the notification button -->
+    <span id="notify-slot"><button class="button" id="open-notices" type="button" title="Shortcut: n" aria-expanded="false" aria-controls="notice-panel">Notices<span class="dot" id="notice-dot" hidden></span> <span class="sr" id="notice-new"></span></button></span>
     <button class="button" id="open-help" type="button">Help</button>
     <button class="button" id="open-settings" type="button">Settings</button>
   </div>
@@ -253,6 +304,18 @@
   <span id="banner-access" hidden>In a terminal, in the Arrakeen folder, run <code>python3 arrakeen.py url</code> and open the address it prints in this tab.</span>
   <button class="button" id="retry" type="button">Try now</button>
 </div>
+<section class="panel" id="notice-panel" aria-label="Notices" hidden>
+  <header><h2>Notices</h2>
+    <button class="button" id="notice-news" type="button" hidden></button>
+    <button class="button" id="close-notices" type="button">Close</button></header>
+  <div id="notice-views" role="group" aria-label="Which notices"></div>
+  <div class="scroll" id="notice-scroll" tabindex="-1" role="group" aria-label="List of notices">
+    <p class="soft" id="notice-empty"></p>
+    <div id="notice-groups"></div>
+  </div>
+  <p id="notice-foot" hidden></p>
+  <p class="sr" id="notice-said" role="status"></p>
+</section>
 
 <main id="work">
   <div id="upper">
@@ -335,8 +398,10 @@
   <h3>Activity timeline</h3>
   <p>Turn the wheel over the lanes to zoom. Drag, or hold Shift and turn the wheel, to move through time. The wheel over the names scrolls the lanes. These keys work while the timeline has the focus:</p>
   <dl class="keys" id="time-keys"></dl>
+  <h3>Notices</h3>
+  <p>Sessions leave notices for what only you can do or should read. A dot on the button means that there is one you have not seen. The open list does not change by itself: a button above it shows what is new. With the focus in the list, <kbd>j</kbd> and <kbd>k</kbd> move from notice to notice.</p>
   <h3>Reading only</h3>
-  <p>This page shows sessions. It cannot change or stop them.</p>
+  <p>This page shows sessions. It cannot change or stop them. Only the notices are yours to change.</p>
   <form method="dialog"><button class="button">Close</button></form>
 </dialog>
 <dialog id="settings" aria-labelledby="settings-title">
@@ -555,7 +620,8 @@ globalThis.ArrakeenCore = (() => {
 
   const SHORTCUTS = [
     ["/", "search", "Search"], ["j", "next", "Next session"], ["k", "previous", "Previous session"],
-    ["Enter", "select", "Show details of the session"], ["Escape", "clear", "Clear the search, then the selection"],
+    ["Enter", "select", "Show details of the session"], ["Escape", "clear", "Close the notices, then clear the search, then the selection"],
+    ["n", "notices", "Open or close the notices"],
     [" ", "motion", "Pause or resume motion"], ["?", "help", "Show this help"],
   ];
   /** event: a keydown. place: "field" while typing, "control" on a button or link, else "page". */
@@ -1475,7 +1541,139 @@ globalThis.ArrakeenCore = (() => {
         : "No work in the last 24 hours.");
   }
 
+  // ----- notices -----
+
+  const PRIORITIES = ["high", "normal", "low"];
+  /** Where a notice belongs now: a snooze that has ended stays in the data. */
+  const noticeView = (notice, now) => notice.status === "done" ? "done"
+    : known(notice.snoozedUntil) && notice.snoozedUntil > now ? "snoozed" : "open";
+
+  /** The notices of one view in order. Open: high priority first, then the newest content. */
+  function listNotices(notices, view, now) {
+    const order = {
+      open: (a, b) => PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority) || b.updatedAt - a.updatedAt,
+      snoozed: (a, b) => a.snoozedUntil - b.snoozedUntil,
+      done: (a, b) => b.doneAt - a.doneAt,
+    }[view];
+    return notices.filter(notice => noticeView(notice, now) === view)
+      .sort((a, b) => order(a, b) || (a.key < b.key ? -1 : 1));
+  }
+
+  /** What was seen of a notice. It changes with the content and when a snooze ends. No clock is compared
+      with another one, so a wrong clock cannot hide a notice. */
+  const seenMark = notice => known(notice.snoozedUntil) ? `${notice.updatedAt}:${notice.snoozedUntil}` : String(notice.updatedAt);
+  const unseenNotices = (notices, seen, now) =>
+    notices.filter(notice => noticeView(notice, now) === "open" && seen[notice.key] !== seenMark(notice));
+  /** `seen` after all open notices were shown, without those that no longer exist. */
+  function markSeen(notices, seen, now) {
+    return Object.fromEntries(notices.map(notice =>
+      [notice.key, noticeView(notice, now) === "open" ? seenMark(notice) : seen[notice.key]]).filter(([, mark]) => mark));
+  }
+  function parseSeen(text) {
+    try {
+      const seen = JSON.parse(text);
+      return seen && typeof seen === "object" && !Array.isArray(seen) ? seen : {};
+    } catch { return {}; }
+  }
+
+  /**
+   * An open list does not change by itself. This counts what it does not show yet.
+   * shown: the notices as they are on screen. handled: keys that the user changed there; they stay in the list.
+   */
+  function heldBack(shown, notices, view, now, handled) {
+    const current = new Map(notices.map(notice => [notice.key, notice]));
+    const keys = new Set(shown.map(notice => notice.key));
+    const changed = shown.filter(old => {
+      const notice = current.get(old.key);
+      if (!notice || ["updatedAt", "status", "doneAt", "snoozedUntil"].some(name => notice[name] !== old[name])) return true;
+      return handled.has(old.key) ? known(notice.snoozedUntil) && notice.snoozedUntil <= now : noticeView(notice, now) !== view;
+    });
+    return {added: listNotices(notices, view, now).filter(notice => !keys.has(notice.key)).length, changed: changed.length};
+  }
+
+  const EVENING = 18, MORNING = 8;
+  /** The times to snooze until, in local time. The evening is left out once an hour from now is later. */
+  function snoozeChoices(now) {
+    const date = new Date(now);
+    // Through the calendar and not by adding 24 hours: some days have 23 or 25.
+    const at = (days, hour) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days, hour).getTime();
+    const hour = now + HOUR, evening = at(0, EVENING);
+    return [
+      {id: "hour", label: "1 hour", until: hour},
+      ...(evening > hour ? [{id: "evening", label: "This evening", until: evening}] : []),
+      {id: "tomorrow", label: "Tomorrow morning", until: at(1, MORNING)},
+      {id: "week", label: "Next week", until: at((8 - date.getDay()) % 7 || 7, MORNING)},  // Monday
+    ];
+  }
+
+  /** Like clock(), with the day of the week when it is another day. */
+  function wakeText(at, now) {
+    const date = new Date(at);
+    const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][date.getDay()];
+    return `${date.toDateString() === new Date(now).toDateString() ? "" : day + " "}${clock(at, now)}`;
+  }
+
   // ----- demo -----
+
+  /** Invented notices that answer like the server, without one. */
+  function demoNotices(now) {
+    const M = MINUTE, H = HOUR;
+    const notice = (key, kind, title, age, more = {}) => ({
+      key, kind, title, body: "", priority: "normal", links: [], source: "", createdAt: now - age, updatedAt: now - age,
+      count: 1, status: "open", doneAt: null, snoozedUntil: null, ...more});
+    let list = [
+      notice("registry-login", "todo", "Sign in to the package registry again", 12 * M, {
+        priority: "high", source: "orders-api", count: 3, createdAt: now - 5 * H, links: ["https://example.com/registry/sign-in"],
+        body: "The access ends today. Releases fail after that.\n\nOpen the link, sign in and confirm on your phone."}),
+      notice("checkout-layout", "todo", "Choose one of the three checkout layouts", 48 * M, {
+        source: "Checkout redesign: move address, delivery and payment into one page without losing saved carts",
+        links: ["https://example.com/checkout/layouts", "https://example.com/checkout/a-long-address/that-does-not-fit/into-one-line/of-the-panel?layout=compare"],
+        body: "All three are built and tested on a small phone. The session has ended and waits for nothing else.\n\n"
+          + "One: everything on one page. Fastest to fill in, but long.\nTwo: three steps. Shows the total late.\n"
+          + "Three: one page that folds. Needs the new address component.\n\nMy choice would be layout three. "
+          + "To go on, start a session in the storefront folder and name the layout you want."}),
+      notice("test-phone", "todo", "Plug in the old test phone", 26 * H, {
+        priority: "low", source: "flaky-login-test", body: "Its battery is empty, so the login test skips it."}),
+      notice("load-test", "read", "Read the load test result before Thursday's meeting", 95 * M, {
+        source: "load-test-plan", body: "The order service holds 900 orders a minute. The goal was 600.\nThe database is the next limit.",
+        links: ["https://example.com/reports/load-test"]}),
+      notice("double-payments", "read", "중복 결제 원인 보고서를 읽어 주세요", 3 * H, {
+        source: "결제 오류 조사", body: "재시도 요청에 같은 키가 붙지 않아 세 건이 두 번 처리되었습니다."}),
+      notice("plain-text", "read", '<img src=x onerror="alert(1)"> is only text', 4 * H, {
+        priority: "low", body: "<b>Not bold.</b> [Not a link](javascript:alert(1))"}),
+      notice("certificate", "todo", "Renew the certificate of the demo shop", 30 * H, {
+        source: "release-notes", snoozedUntil: now + 20 * H, body: "It ends in three weeks."}),
+      notice("invoice-address", "todo", "Confirm the new invoice address", 50 * H, {
+        source: "invoice-export", status: "done", doneAt: now - 22 * H}),
+      notice("release-text", "read", "Read the draft of the release notes", 70 * H, {
+        source: "release-notes", status: "done", doneAt: now - 45 * H}),
+    ];
+    const undo = new Map();  // key -> {token, before}
+    let tokens = 0;
+    return {
+      list: () => list,
+      act({key, action, until, undoToken}, now) {
+        const old = list.find(notice => notice.key === key), last = undo.get(key);
+        const step = {
+          done: () => ({status: "done", doneAt: old.doneAt ?? now, snoozedUntil: null}),
+          reopen: () => ({status: "open", doneAt: null}),
+          snooze: () => ({snoozedUntil: until}),
+          unsnooze: () => ({snoozedUntil: null}),
+          undo: () => {
+            if (!last || last.token !== undoToken) throw new Error("This can no longer be undone: the notice has changed since.");
+            return last.before;
+          },
+        }[action]();
+        const notice = {...old, ...step};
+        list = list.map(other => other === old ? notice : other);
+        undo.delete(key);
+        if (action === "undo") return {notice, undoToken: null};
+        const {status, doneAt, snoozedUntil} = old;
+        undo.set(key, {token: String(++tokens), before: {status, doneAt, snoozedUntil}});
+        return {notice, undoToken: String(tokens)};
+      },
+    };
+  }
 
   /** An invented snapshot in the format of docs/DATA.md. It depends only on the time. */
   function demoSnapshot(now) {
@@ -1634,7 +1832,8 @@ globalThis.ArrakeenCore = (() => {
           zoomAt, toWorld, fitView, revealView, hitNode, linkCurve, shortenRight, lineName, placeLabels, graphScene, graphSummary,
           DAY, MIN_SPAN, timeAt, xOfTime, viewAtNow, panTime, zoomTime, followClock, wheelMove, TIMELINE_KEYS, timelineKey, nowLabel,
           dayText, timeTicks, timelineLanes, timeRuns, coveredTime, hitRun, laneAt, laneHeight, nameColumn, periodText, readoutPlace,
-          timelineSummary, clamp, demoSnapshot};
+          timelineSummary, clamp, noticeView, listNotices, seenMark, unseenNotices, markSeen, parseSeen, heldBack, snoozeChoices,
+          wakeText, demoNotices, demoSnapshot};
 })();
 </script>
 
@@ -1669,6 +1868,7 @@ const state = {
   reduced: matchMedia("(prefers-reduced-motion: reduce)"),
   sizes: core.parseSizes(saved.get("arrakeen.sizes")),  // wanted; core.fitSizes makes them fit
   forces: core.parseForces(saved.get("arrakeen.forces")),
+  notices: null,         // see newNotices()
 };
 
 /** Also for the graph: nothing may move when this is false. */
@@ -1689,6 +1889,7 @@ function render() {
   renderTimeline(now);
   renderMessages(now);
   renderSettings();
+  renderNotices(now);
   fitFolders();
 }
 
@@ -1729,11 +1930,13 @@ function syncList(box, items, keyOf, create, update) {
   }
   box.rowsByKey = rows;
   for (const [key, row] of old) if (!rows.has(key)) row.remove();
+  const order = [...rows.values()];
+  // The usual case. Looking at the selection below makes the browser lay out the page: slow in long lists.
+  if (order.length === box.childNodes.length && order.every((row, index) => row === box.childNodes[index])) return;
   // Moving an element drops its focus and text selection, so that row stays and others move around it.
   const selection = getSelection();
   const holds = node => node && box.contains(node) && [...rows.values()].find(row => row.contains(node));
   const anchor = holds(selection.isCollapsed ? null : selection.anchorNode) || holds(document.activeElement);
-  const order = [...rows.values()];
   let place = box.firstChild;
   for (const [index, row] of order.entries()) {
     if (row === anchor) {
@@ -2966,9 +3169,350 @@ function toggleMotion() {
 }
 state.reduced.addEventListener("change", render);
 
+// ---------- notices ----------
+
+/** Everything about the notices. A new one for every source, so late answers for the old one are ignored. */
+const newNotices = demo => ({
+  demo,                  // core.demoNotices(), or null with a server
+  list: demo?.list() ?? null,  // the latest from the server
+  problem: null,
+  seen: demo ? {} : core.parseSeen(saved.get("arrakeen.notices-seen")),  // key -> core.seenMark
+  view: "open",
+  shown: null,           // the notices on screen, as they were when the list was put together
+  fresh: new Set(),      // keys on screen that were not seen before
+  acted: new Map(),      // key -> {text, token, error, at}: what the user did on screen
+  busy: new Set(),       // keys that wait for the server
+  choosing: null,        // key whose snooze times are open
+  expanded: new Set(),   // long texts shown in full
+});
+const NOTICE_VIEWS = {open: "Open", snoozed: "Snoozed", done: "Done"};
+const KINDS = {todo: "To do", read: "To read"};
+const DOUBLE_CLICK = 500;
+const noticePanel = $("notice-panel");
+let focusBefore = null;  // where the focus goes back to when the panel closes
+
+function saveSeen(seen) {
+  state.notices.seen = seen;
+  if (!state.notices.demo) saved.set("arrakeen.notices-seen", JSON.stringify(seen));
+}
+
+/** Put the list on screen together again: only when the user asks, or while it is empty. */
+function showNotices(now = Date.now()) {
+  const {notices} = state;
+  if (!notices.list) return;
+  notices.shown = core.listNotices(notices.list, notices.view, now);
+  notices.acted.clear();
+  notices.choosing = null;
+  if (notices.view !== "open") return notices.fresh.clear();
+  notices.fresh = new Set(core.unseenNotices(notices.list, notices.seen, now).map(notice => notice.key));
+  if (notices.fresh.size) saveSeen(core.markSeen(notices.list, notices.seen, now));
+}
+
+const handledNotices = () => new Set([...state.notices.acted].filter(([, {text}]) => text).map(([key]) => key));
+
+function renderNotices(now) {
+  const {notices} = state, open = !noticePanel.hidden, all = notices.list ?? [];
+  if (open && !notices.shown?.length) showNotices(now);  // nothing is there that could move
+  const unseen = core.unseenNotices(all, notices.seen, now).length;
+  setHidden($("notice-dot"), !unseen);
+  setText($("notice-new"), unseen ? `${unseen} new` : "");
+  setAttr($("open-notices"), "aria-expanded", open);
+  if (!open) return;
+
+  const {shown, view, busy} = notices;
+  const {added, changed} = core.heldBack((shown ?? []).filter(notice => !busy.has(notice.key)),
+    all.filter(notice => !busy.has(notice.key)), view, now, handledNotices());
+  setHidden($("notice-news"), !added && !changed);
+  setText($("notice-news"), `Show ${[added && `${added} new`, changed && `${changed} changed`].filter(Boolean).join(", ")}`);
+  for (const button of $("notice-views").children) {
+    setText(button.number, notices.list ? String(core.listNotices(all, button.view, now).length) : DASH);
+    setAttr(button, "aria-pressed", button.view === view);
+  }
+  setHidden($("notice-empty"), Boolean(shown?.length));
+  setText($("notice-empty"), !shown ? "No data yet." : {
+    open: "Nothing to do and nothing to read. Sessions leave a notice here when they need something that only you can do.",
+    snoozed: "No notice is snoozed.", done: "No notice was done in the last 30 days."}[view]);
+
+  const groups = view === "open" ? Object.entries(KINDS).map(([kind, name]) =>
+    ({id: kind, name, items: (shown ?? []).filter(notice => notice.kind === kind)})) : [{id: view, name: null, items: shown ?? []}];
+  syncList($("notice-groups"), groups.filter(group => group.items.length), group => group.id, group => {
+    const box = make("section"), head = make("h3", "", group.name);
+    box.number = make("span");
+    head.append(box.number);
+    box.items = make("ul", "stack");
+    if (group.name) {
+      box.setAttribute("aria-label", group.name);
+      box.append(head);
+    }
+    box.append(box.items);
+    return box;
+  }, (box, group) => {
+    setText(box.number, String(group.items.length));
+    const latest = new Map(all.map(notice => [notice.key, notice]));
+    syncList(box.items, group.items, notice => notice.key, newNotice,
+             (card, notice) => updateNotice(card, notice, latest.get(notice.key), now));
+  });
+  fitNotices();
+
+  const {phase} = state.conn;
+  const notes = [notices.problem, phase === "open" || phase === "demo" || !shown ? null : "No connection: this list may be old."];
+  setText($("notice-foot"), notes.filter(Boolean).join(" "));
+  setHidden($("notice-foot"), !$("notice-foot").textContent);
+}
+
+function newNotice({key}) {
+  const card = make("li", "notice");
+  card.tabIndex = -1;
+  card.key = key;
+  const part = (tag, className) => make(tag, className);
+  const button = (text, act) => {
+    const node = make("button", "button", text);
+    node.type = "button";
+    node.addEventListener("click", event => {
+      // The second half of a double click must not hit what the first half brought here.
+      if (event.detail && Date.now() - (state.notices.acted.get(key)?.at ?? 0) < DOUBLE_CLICK) return;
+      act();
+    });
+    return node;
+  };
+  card.heading = part("h4");
+  card.heading.dir = "auto";
+  const meta = part("div", "notice-meta");
+  card.fresh = part("span", "fresh");
+  card.fresh.append(part("span", "dot"), "New");
+  card.rank = part("span", "rank");
+  card.kind = part("span");
+  card.source = part("span", "one-line");
+  card.source.dir = "auto";
+  card.age = part("span");
+  card.count = part("span");
+  meta.append(card.fresh, card.rank, card.kind, card.source, card.age, card.count);
+  card.text = part("p", "text");
+  card.more = part("button", "link");
+  card.more.type = "button";
+  card.more.addEventListener("click", () => {
+    const {expanded} = state.notices;
+    if (!expanded.delete(key)) expanded.add(key);
+    render();
+  });
+  card.links = part("ul", "links");
+  card.error = part("p", "error");
+  card.acts = part("div", "notice-acts");
+  card.said = part("span", "said");
+  card.buttons = {
+    done: button("Done", () => act(key, "done")),
+    snooze: button("Snooze", () => {
+      state.notices.choosing = state.notices.choosing === key ? null : key;
+      render();
+      card.choices.scrollIntoView({block: "nearest"});
+    }),
+    unsnooze: button("Wake now", () => act(key, "unsnooze")),
+    reopen: button("Reopen", () => act(key, "reopen")),
+    undo: button("Undo", () => act(key, "undo", {undoToken: state.notices.acted.get(key)?.token})),
+  };
+  const {undo, unsnooze, done, snooze, reopen} = card.buttons;
+  card.acts.append(card.said, unsnooze, done, snooze, reopen, undo);
+  card.choices = part("div", "choices");
+  card.choices.setAttribute("role", "group");
+  card.choices.setAttribute("aria-label", "Snooze until");
+  card.newChoice = ({id, label}) => {
+    const node = button("", () => {  // the time counts from the click
+      const choice = core.snoozeChoices(Date.now()).find(choice => choice.id === id);
+      if (choice) act(key, "snooze", {until: choice.until});
+    });
+    node.time = make("span", "soft");
+    node.append(make("span", "", label), node.time);
+    return node;
+  };
+  card.append(card.heading, meta, card.text, card.more, card.links, card.error, card.acts, card.choices);
+  return card;
+}
+
+function updateNotice(card, notice, latest, now) {
+  const {notices} = state, acted = notices.acted.get(notice.key), view = core.noticeView(notice, now);
+  setText(card.heading, notice.title);
+  setHidden(card.fresh, !notices.fresh.has(notice.key));
+  setHidden(card.rank, notice.priority === "normal");
+  setAttr(card.rank, "class", `rank is-${notice.priority}`);
+  setText(card.rank, notice.priority === "high" ? "High priority" : "Low priority");
+  setHidden(card.kind, notices.view === "open");
+  setText(card.kind, KINDS[notice.kind]);
+  setText(card.source, notice.source);
+  setAttr(card.source, "title", notice.source || null);
+  setHidden(card.source, !notice.source);
+  setText(card.age, `${core.shortAge(notice.updatedAt, now)} ago`);
+  setAttr(card.age, "title", `Posted ${core.clock(notice.createdAt, now)}`
+    + (notice.updatedAt === notice.createdAt ? "" : `, changed ${core.clock(notice.updatedAt, now)}`));
+  const times = latest?.updatedAt === notice.updatedAt ? latest.count : notice.count;  // moves nothing, so it may change at once
+  setHidden(card.count, times < 2);
+  setText(card.count, `posted ${times} times`);
+  setHidden(card.text, !notice.body);
+  setText(card.text, notice.body);
+  setText(card.more, notices.expanded.has(notice.key) ? "Show less" : "Show all");
+  setAttr(card.more, "aria-expanded", notices.expanded.has(notice.key));
+  const links = notice.links.map(core.safeUrl).filter(Boolean);
+  setHidden(card.links, !links.length);
+  syncList(card.links, links, link => link, link => {
+    const item = make("li"), node = make("a", "one-line", link.replace("https://", ""));
+    Object.assign(node, {href: link, target: "_blank", rel: "noopener noreferrer", title: link});
+    item.append(node);
+    return item;
+  }, () => {});
+  card.classList.toggle("handled", Boolean(acted?.text));
+  setHidden(card.error, !acted?.error);
+  setText(card.error, acted?.error ?? "");
+  setText(card.said, acted?.text ?? {
+    open: "", snoozed: `Until ${core.wakeText(notice.snoozedUntil, now)}`, done: `Done ${core.clock(notice.doneAt, now)}`}[view]);
+  const offered = acted?.text ? (acted.token ? ["undo"] : []) : {open: ["done", "snooze"], snoozed: ["unsnooze", "done"], done: ["reopen"]}[view];
+  for (const [name, button] of Object.entries(card.buttons)) {
+    setHidden(button, !offered.includes(name));
+    setAttr(button, "aria-label", `${button.textContent}: ${notice.title}`);
+  }
+  const choosing = notices.choosing === notice.key && offered.includes("snooze");
+  setAttr(card.buttons.snooze, "aria-expanded", choosing);
+  setHidden(card.choices, !choosing);
+  syncList(card.choices, choosing ? core.snoozeChoices(now) : [], choice => choice.id, card.newChoice,
+           (node, choice) => setText(node.time, core.wakeText(choice.until, now)));
+}
+
+/** Offer "Show all" only where something is cut off. Measured once for every width and text. */
+function fitNotices() {
+  const width = $("notice-scroll").clientWidth;
+  const cards = [...noticePanel.querySelectorAll(".notice")].filter(card => card.fitted !== width + card.text.textContent);
+  for (const card of cards) card.text.classList.add("clamped");
+  for (const [card, long] of cards.map(card => [card, card.text.scrollHeight > card.text.clientHeight + 1])) {
+    card.long = long;
+    card.fitted = width + card.text.textContent;
+  }
+  for (const card of noticePanel.querySelectorAll(".notice")) {
+    card.text.classList.toggle("clamped", card.long && !state.notices.expanded.has(card.key));
+    setHidden(card.more, !card.long);
+  }
+}
+
+/** Ask the server, or the demo. Returns {notice, undoToken}; throws an Error with a text for the user. */
+async function requestAction(request) {
+  const {demo} = state.notices;
+  if (demo) return demo.act(request, Date.now());
+  let response, answer;
+  try {
+    response = await fetch("/api/notices/action", {
+      method: "POST", headers: {Authorization: "Bearer " + accessKey, "Content-Type": "application/json"},
+      body: JSON.stringify(request), signal: AbortSignal.timeout(SILENCE),
+    });
+    answer = await response.json();
+  } catch {
+    throw new Error("Arrakeen did not answer. Try again when the page is connected.");
+  }
+  if (response.ok) return answer;
+  throw Object.assign(new Error(response.status === 401 ? "The access key is no longer valid."
+    : [400, 404, 409, 503].includes(response.status) ? answer.error : `This did not work (${answer.error}).`), {status: response.status});
+}
+
+async function act(key, action, more = {}) {
+  const {notices} = state, {acted, busy} = notices;
+  const onScreen = () => notices.shown?.find(notice => notice.key === key);
+  const latest = () => notices.list.find(notice => notice.key === key);
+  const replace = (list, notice) => list.map(old => old.key === key ? notice : old);
+  const before = onScreen();
+  if (!before || busy.has(key)) return;
+  let entry, notice = null;
+  if (action !== "undo" && latest() && latest().updatedAt !== before.updatedAt) {
+    // Nobody can be done with a text they have not seen.
+    notice = latest();
+    entry = {error: "This notice has just changed. Look at it again."};
+  } else {
+    busy.add(key);
+    try {
+      const answer = await requestAction({key, action, ...more});
+      if (notices !== state.notices) return;
+      notice = answer.notice;
+      const now = Date.now();
+      entry = action === "undo" ? {} : {token: answer.undoToken, text: {
+        done: "Done", reopen: "Open again", unsnooze: "No longer snoozed",
+        snooze: `Snoozed until ${core.wakeText(notice.snoozedUntil, now)}`}[action]};
+      if (notice.updatedAt !== before.updatedAt) entry.error = "This notice had just changed. Look at it again.";
+      notices.list = replace(notices.list, notice);
+      if (notices.seen[key]) saveSeen({...notices.seen, [key]: core.seenMark(notice)});
+    } catch (error) {
+      if (notices !== state.notices) return;
+      // After a lost connection the undo can be tried again, after a refusal it cannot.
+      entry = {...(action === "undo" && !error.status ? acted.get(key) : {}), error: error.message};
+      if (error.status === 409) notice = latest();
+    } finally {
+      busy.delete(key);
+    }
+  }
+  if (!onScreen()) return render();  // another view was opened meanwhile
+  if (notice) notices.shown = replace(notices.shown, notice);
+  acted.set(key, {...entry, at: Date.now()});
+  notices.choosing = null;
+  const focused = document.activeElement, card = focused?.closest(".notice");
+  render();
+  setText($("notice-said"), `${entry.error ?? entry.text ?? "Undone"}: ${(notice ?? before).title}`);
+  if (card?.key === key && !focused.checkVisibility()) {  // its button is gone: go on with the next one there
+    (Object.values(card.buttons).find(button => !button.hidden) ?? card).focus({preventScroll: true});
+  }
+}
+
+function toggleNotices() {
+  if (noticePanel.hidden) {
+    focusBefore = document.activeElement;
+    noticePanel.hidden = false;
+    changeNoticeView("open");
+  } else {
+    const inside = noticePanel.contains(document.activeElement) || document.activeElement === document.body;
+    noticePanel.hidden = true;
+    state.notices.shown = null;
+    render();
+    if (!inside) return;
+    const back = focusBefore?.isConnected && focusBefore !== document.body && focusBefore.checkVisibility() ? focusBefore : $("open-notices");
+    back.focus({preventScroll: true});
+  }
+}
+
+function changeNoticeView(view) {
+  state.notices.view = view;
+  showNotices();
+  render();
+  $("notice-scroll").scrollTop = 0;
+  if (document.activeElement?.view !== view) (noticePanel.querySelector(".notice") ?? $("notice-scroll")).focus({preventScroll: true});
+}
+
+for (const [view, name] of Object.entries(NOTICE_VIEWS)) {
+  const button = make("button");
+  button.type = "button";
+  button.view = view;
+  button.number = make("b");
+  button.append(name + " ", button.number);
+  button.addEventListener("click", () => changeNoticeView(view));
+  $("notice-views").append(button);
+}
+$("open-notices").addEventListener("click", toggleNotices);
+$("close-notices").addEventListener("click", toggleNotices);
+$("notice-news").addEventListener("click", () => changeNoticeView(state.notices.view));
+noticePanel.addEventListener("keydown", event => {
+  // A held Enter would press what the first press brought here.
+  if (event.repeat && event.key === "Enter") event.preventDefault();
+});
+addEventListener("storage", event => {  // seen in another tab
+  if (event.key !== "arrakeen.notices-seen" || state.notices.demo) return;
+  state.notices.seen = core.parseSeen(event.newValue);
+  render();
+});
+
+/** With the focus among the notices, j and k move there and not in the session list. */
+function stepNotice(step) {
+  if (!noticePanel.contains(document.activeElement)) return false;
+  const cards = [...noticePanel.querySelectorAll(".notice")];
+  core.neighbour(cards, document.activeElement.closest(".notice"), step)?.focus();
+  return true;
+}
+
 // ---------- shortcuts ----------
 
 function clearOneThing() {
+  if (!noticePanel.hidden) return toggleNotices();
   if (state.query) {
     state.query = $("search").value = "";
   } else {
@@ -2980,17 +3524,18 @@ function clearOneThing() {
 
 const actions = {
   search: () => { $("search").focus(); $("search").select(); },
-  next: () => focusRow(core.neighbour(state.visible, state.cursorId, 1)),
-  previous: () => focusRow(core.neighbour(state.visible, state.cursorId, -1)),
+  next: () => stepNotice(1) || focusRow(core.neighbour(state.visible, state.cursorId, 1)),
+  previous: () => stepNotice(-1) || focusRow(core.neighbour(state.visible, state.cursorId, -1)),
   select: () => { if (state.cursorId !== null) select(state.cursorId); },
   clear: clearOneThing,
   motion: toggleMotion,
   help: () => $("help").showModal(),
+  notices: toggleNotices,
 };
 document.addEventListener("keydown", event => {
   if (document.querySelector("dialog[open]")) return;
   const place = event.target.closest("input, textarea, select, [contenteditable]") ? "field"
-    : event.target.closest("button, a, [role=separator]") ? "control" : "page";
+    : event.target.closest("button, a, [role=separator], #notice-panel") ? "control" : "page";
   const action = core.shortcut(event, place);
   if (!action) return;
   event.preventDefault();
@@ -3006,6 +3551,7 @@ let fitted = state.sizes;
 function layout() {
   const {clientWidth: width, clientHeight: height} = $("work");
   fitted = core.fitSizes(state.sizes, width, height);
+  noticePanel.style.setProperty("--notice-top", `${$("work").offsetTop}px`);
   for (const [key, size] of Object.entries(fitted)) $("work").style.setProperty(`--${key}`, `${size}px`);
   for (const edge of edges) {
     const [least, most] = core.sizeLimits(edge.dataset.size, fitted, width, height);
@@ -3089,6 +3635,9 @@ function onEvent({name, data}) {
     setSnapshot(data);
   } else if (name === "problem") {
     conn.problem = data.message;
+  } else if (name === "notices") {
+    state.notices.list = data.notices;
+    state.notices.problem = data.problem;
   } else if (name === "heartbeat" && data.collectedAt !== null) {
     conn.collectedAt = data.collectedAt;
   }
@@ -3163,6 +3712,7 @@ function start() {
   const wasDemo = state.conn.phase === "demo";
   stream?.abort();
   stream = null;
+  if (!state.notices || isDemo() || wasDemo) state.notices = newNotices(isDemo() ? core.demoNotices(Date.now()) : null);
   if (isDemo()) {
     setSnapshot(core.demoSnapshot(Date.now()));  // and no request at all
     setPhase("demo");
