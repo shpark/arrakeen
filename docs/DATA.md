@@ -1,0 +1,74 @@
+# Data contract
+
+Checked against Claude Code 2.1.358 on Linux. The format is undocumented and may change.
+
+## Hard rules
+- Python 3 standard library only. Never write under `~/.claude`; never signal or control a session.
+- Never open `~/.claude/.credentials.json`, `sessions/*.key` or `daemon/*`.
+- All text leaving the collector passes through `mask.mask()` BEFORE it is truncated.
+- The Claude folder is a constructor argument, so tests run on synthetic folders.
+
+## Sources (under ~/.claude)
+- `sessions/<pid>.json`: pid, procStart, sessionId, cwd, kind (`interactive`/`bg`), name, status,
+  waitingFor, statusUpdatedAt, startedAt, promptedAt, version, jobId, optional tmux.
+  Alive only if `/proc/<pid>/stat` field 22 equals `procStart` (parse after the last `)`).
+- status: `busy` = working. `waiting` = waiting (waitingFor: `permission prompt`, `input needed`).
+  `shell` = turn over, a background command still runs: idle, unless `jobs/<jobId>/state.json`
+  has tempo `blocked`: waiting, detail = its `needs`. `idle` = idle. Unknown value: idle plus a warning.
+- `projects/*/<sessionId>.jsonl`: main transcript; may be missing. Rows used:
+  - `assistant`: message.{id,model,usage,content,stop_reason}. One API message spans several rows
+    repeating the same id and usage: count output_tokens once per message id, GLOBALLY across files
+    (resumed/forked transcripts copy rows). Ignore model `<synthetic>`.
+    context = input_tokens + cache_read_input_tokens + cache_creation_input_tokens of the last real row
+    of the main transcript.
+  - `call-started` {toolUseId,name,input,timestamp} usually precedes the `tool_use` row, not always.
+    Main transcripts only. `user` rows hold `tool_result` blocks with tool_use_id. Open call = running
+    tool, only while the session is working or waiting. A tool that returns `async_launched` is finished.
+  - `last-prompt`.lastPrompt; last non-empty assistant `text` block = last reply.
+  - `pr-link` {prNumber,prUrl,prRepository}: repeats often, dedupe by URL. Only https URLs.
+  - `system` subtype `turn_duration` {durationMs,timestamp}: end of a turn.
+  - `custom-title`, `agent-name`, `ai-title`: name fallback, in that order, for ended sessions.
+  - Sent message: assistant tool_use `SendMessage` (input.message, summary, to), whose user row has
+    toolUseResult.msg_id. Received: `origin` {kind:"peer",msg_id,body,name,from,verifiedPeerPid,
+    verifiedPeerProcStart} on a `user` row, or `attachment.origin` on an `attachment` row.
+    Join by msg_id; sender = session owning the send. Peer rows with `senderTaskId` come from a
+    subagent and are NOT session messages.
+- `projects/*/<sessionId>/subagents/**/agent-<id>.jsonl` with `agent-<id>.meta.json`
+  {agentType, description, workflowPhase, inWorkflowRun, toolUseId, finished, model}.
+  Direct subagent: done when finished is true or its handback arrived.
+  Workflow subagent (`subagents/workflows/<runId>/`): `journal.jsonl` rows `started`/`result` by agentId;
+  `<sessionId>/workflows/<runId>.json` status `completed`/`killed` ends the rest.
+  Subagent output tokens count toward the parent session.
+- Other `api-request*`, `data-flow-records` rows are large (12 MB lines exist): skip by a cheap byte
+  test before json parsing.
+
+## Reading
+Per file keep (st_dev, st_ino, offset). Read only appended bytes; hold back an unterminated last line;
+skip and count corrupt lines; restart that file from 0 when the inode changes or the size shrinks.
+First scan: transcripts of live sessions plus files modified in the last 24 h. Live transcripts reach
+hundreds of MB, so stream, never load a whole file. Keep only bounded state in memory.
+
+## Snapshot (times are epoch milliseconds, unknown values are null)
+    {v:1, generatedAt, claudeVersions:[str],
+     machine:{cpuPct, cores, load:[1m,5m,15m], mem:{total,used,available}, swap:{total,used},
+              disk:[{path,total,used}]},
+     sessions:[{id,pid,name,kind,status:"working|waiting|idle|ended",statusDetail,statusSince,
+                model,cwd,contextTokens,outputTokens60m,tool:{name,summary,startedAt}|null,
+                lastPrompt,lastReply,prs:[{repo,number,url}],cpuPct,memBytes,startedAt,
+                lastActivityAt,version}],
+     subagents:[{id,sessionId,name,type,status:"running|done|stopped|unknown",startedAt,
+                 lastActivityAt,workflow}],
+     messages:[{id,at,from,to,fromName,toName,text}],
+     activity:{<sessionId>:{bars:[[start,end]],tools:[{name,start,end}]}},
+     warnings:[str]}
+- sessions: running ones, plus `ended` ones active in the last 24 h (pid, cpuPct, memBytes, tool null).
+- cpuPct: percent of ONE core over the interval, summed over the process and its descendants, null on
+  the first sample. machine.cpuPct is 0-100 of all cores. memBytes: RSS summed over the same tree
+  (shared pages counted more than once).
+- subagents: running ones, plus those finished in the last 60 min, of non-ended sessions.
+  The same id can appear under two sessions: key by sessionId + id.
+- messages: last 24 h, by time. from/to are session ids or null when unresolvable.
+- activity: last 24 h. bar = one turn, from its prompt to turn_duration; an unfinished turn ends now if
+  the session is working, else at its last row. tools: calls of 30 s or longer.
+- lastPrompt/lastReply: 600 chars; tool.summary: 160; message text: 1000; ellipsis when cut.
+- Bars and tools that began before the window keep their true start: the page must clip them.
