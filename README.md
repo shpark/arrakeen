@@ -50,11 +50,11 @@ no API request.
 Then open the address that `url` prints on the remote machine. With different numbers the server answers 403,
 because it checks the `Host` header.
 
-**From Claude Code.** The skill in `skills/open-arrakeen` lets a session start Arrakeen and help when the page is
+**From Claude Code.** The skill in `skills/arrakeen-start` lets a session start Arrakeen and help when the page is
 empty, without seeing the token. Install it from this folder, and run this again after moving the folder:
 
-    mkdir -p ~/.claude/skills/open-arrakeen
-    sed "s#/path/to/arrakeen#$PWD#" skills/open-arrakeen/SKILL.md > ~/.claude/skills/open-arrakeen/SKILL.md
+    mkdir -p ~/.claude/skills/arrakeen-start
+    sed "s#/path/to/arrakeen#$PWD#" skills/arrakeen-start/SKILL.md > ~/.claude/skills/arrakeen-start/SKILL.md
 
 ## Shortcuts
 
@@ -76,11 +76,11 @@ A session, or you, can post something that needs your attention. The server does
     python3 notices.py list
     python3 notices.py done test-cert
 
-`python3 notices.py --help` explains the rest. The skill in `skills/post-notice` tells sessions when and how to
+`python3 notices.py --help` explains the rest. The skill in `skills/arrakeen-notify` tells sessions when and how to
 post. Arrakeen never writes to `~/.claude`, so you install it yourself, from this folder:
 
-    mkdir -p ~/.claude/skills/post-notice
-    sed "s#/path/to/arrakeen#$PWD#" skills/post-notice/SKILL.md > ~/.claude/skills/post-notice/SKILL.md
+    mkdir -p ~/.claude/skills/arrakeen-notify
+    sed "s#/path/to/arrakeen#$PWD#" skills/arrakeen-notify/SKILL.md > ~/.claude/skills/arrakeen-notify/SKILL.md
 
 Run it again after moving the folder.
 

@@ -1,5 +1,5 @@
 ---
-name: post-notice
+name: arrakeen-notify
 description: Post a notice to the user's Arrakeen page when something needs them personally and they could otherwise miss it - a decision or manual step (login, approval, payment, physical action) left open when the session ends or runs unattended, a result they asked to read, or a deadline. Also use it to close such a notice once it is resolved. Not for progress, routine completion or anything you can do yourself.
 ---
 
