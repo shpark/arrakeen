@@ -97,6 +97,8 @@ Run it again after moving the folder.
 
 ## Security
 
+[docs/ACCESS.md](docs/ACCESS.md) explains the token and who can open the page.
+
 - The server listens on 127.0.0.1 only. It checks `Host` and `Origin`, and every `/api/*` request needs the token.
 - The token is in a file only you can read (mode 0600), and never in logs or command arguments. It reaches the page
   after the `#` of the address, which browsers do not send, and the page then removes it from the address bar.

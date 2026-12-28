@@ -1,0 +1,50 @@
+<svg width="507" height="195" style="color:#000;--figure-bg:#fff" class="dia" viewBox="-8 -8 507 195" role="img" aria-labelledby="token-address-t token-address-d" xmlns="http://www.w3.org/2000/svg">
+<title id="token-address-t">What happens to the two parts of the address</title>
+<desc id="token-address-d">The address has two parts. The browser uses the first part, http://127.0.0.1:8787/, to ask Arrakeen for the page. The second part, #token= and the token, stays in the browser, and the page takes it. The page then asks Arrakeen for data and sends the token along. Arrakeen answers with your sessions.</desc>
+<style>
+.dia text { fill: currentColor; font: 14px "Open Sans", system-ui, sans-serif; }
+.dia .name { font-weight: 600; }                       /* names of blocks and states */
+.dia .num { font-variant-numeric: tabular-nums; }
+.dia .small, .dia .sub { font-size: 12px; }
+.dia .lab { paint-order: stroke; stroke: var(--figure-bg, var(--bg, #fff)); stroke-width: 4px; stroke-linejoin: round; }  /* text on a grid or guide */
+.dia .wave { stroke: currentColor; stroke-width: 1.6; fill: none; stroke-linejoin: round; }
+.dia .second { stroke-dasharray: 7 4; } .dia .third { stroke-dasharray: 2 4; }   /* second and third curve */
+.dia .axis, .dia .dimline { stroke: currentColor; stroke-width: 1; fill: none; }
+.dia .grid { stroke: currentColor; stroke-width: 1; opacity: .2; fill: none; }
+.dia .guide { stroke: currentColor; stroke-width: 1; opacity: .65; stroke-dasharray: 4 4; fill: none; }
+.dia .dot { fill: currentColor; stroke: none; }
+.dia .blank { fill: var(--figure-bg, var(--bg, #fff)); stroke: none; }
+.dia .shade { fill: currentColor; fill-opacity: .12; stroke: none; }
+.dia .key { fill: currentColor; fill-opacity: .28; stroke: none; }   /* the one term of a calculation that matters */
+.dia .changing, .dia .bar { fill: currentColor; fill-opacity: .12; stroke: currentColor; stroke-width: 1.6; }
+.dia .unknown { fill: currentColor; fill-opacity: .3; stroke: currentColor; stroke-width: 1.6; }
+.dia .window { fill: none; stroke: currentColor; stroke-width: 1; stroke-dasharray: 2 2; }   /* setup and hold time */
+.dia .blue { --hue: var(--figure-blue, #2a7fc1); } .dia .orange { --hue: var(--figure-orange, #c77700); } .dia .red { --hue: var(--figure-red, #d0402b); }
+.dia path:is(.blue, .orange, .red) { stroke: var(--hue); } .dia path.bar:is(.blue, .orange, .red) { fill: var(--hue); fill-opacity: .28; stroke: currentColor; }
+.dia rect:is(.blue, .orange, .red) { fill: var(--hue); fill-opacity: .28; }
+.dia .dot:is(.blue, .orange, .red) { fill: var(--hue); stroke: none; }
+</style>
+<rect x="-8" y="-8" width="507" height="195" fill="#fff"/>
+<rect class="wave" x="0" y="0" width="200" height="34"/>
+<text x="100" y="22" text-anchor="middle">http://127.0.0.1:8787/</text>
+<rect class="bar" x="200" y="0" width="120" height="34"/>
+<text x="260" y="22" text-anchor="middle">#token=Zk3…</text>
+<path class="wave" fill="none" d="M 65 34 L 65 104"/>
+<path class="dot" d="M65 110 L61.2 101 L68.8 101 Z"/>
+<text x="75" y="77" text-anchor="start">asks for the page</text>
+<path class="wave" fill="none" d="M 320 17 L 430 17 L 430 104"/>
+<path class="dot" d="M430 110 L426.2 101 L433.8 101 Z"/>
+<text x="420" y="77" text-anchor="end">stays in the browser</text>
+<rect class="wave" x="0" y="110" width="130" height="64"/>
+<text class="name" x="65" y="138" text-anchor="middle">Arrakeen</text>
+<text x="65" y="156" text-anchor="middle">knows the token</text>
+<rect class="wave" x="370" y="110" width="120" height="64"/>
+<text class="name" x="430" y="138" text-anchor="middle">Page</text>
+<text x="430" y="156" text-anchor="middle">in this tab</text>
+<path class="wave" fill="none" d="M 370 128 L 136 128"/>
+<path class="dot" d="M130 128 L139 124.2 L139 131.8 Z"/>
+<text x="250" y="121" text-anchor="middle">asks for data, with the token</text>
+<path class="wave" fill="none" d="M 130 156 L 364 156"/>
+<path class="dot" d="M370 156 L361 159.8 L361 152.2 Z"/>
+<text x="250" y="174" text-anchor="middle">your sessions</text>
+</svg>

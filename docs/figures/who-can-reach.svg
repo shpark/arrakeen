@@ -1,0 +1,58 @@
+<svg width="517" height="223" style="color:#000;--figure-bg:#fff" class="dia" viewBox="-8 -8 517 223" role="img" aria-labelledby="who-can-reach-t who-can-reach-d" xmlns="http://www.w3.org/2000/svg">
+<title id="who-can-reach-t">Who can reach Arrakeen</title>
+<desc id="who-can-reach-d">On your computer, the browser and tailscale serve can reach Arrakeen at 127.0.0.1:8787. Arrakeen reads the session files. Your phone reaches tailscale serve over Tailscale. Another device on the Wi-Fi gets no answer.</desc>
+<style>
+.dia text { fill: currentColor; font: 14px "Open Sans", system-ui, sans-serif; }
+.dia .name { font-weight: 600; }                       /* names of blocks and states */
+.dia .num { font-variant-numeric: tabular-nums; }
+.dia .small, .dia .sub { font-size: 12px; }
+.dia .lab { paint-order: stroke; stroke: var(--figure-bg, var(--bg, #fff)); stroke-width: 4px; stroke-linejoin: round; }  /* text on a grid or guide */
+.dia .wave { stroke: currentColor; stroke-width: 1.6; fill: none; stroke-linejoin: round; }
+.dia .second { stroke-dasharray: 7 4; } .dia .third { stroke-dasharray: 2 4; }   /* second and third curve */
+.dia .axis, .dia .dimline { stroke: currentColor; stroke-width: 1; fill: none; }
+.dia .grid { stroke: currentColor; stroke-width: 1; opacity: .2; fill: none; }
+.dia .guide { stroke: currentColor; stroke-width: 1; opacity: .65; stroke-dasharray: 4 4; fill: none; }
+.dia .dot { fill: currentColor; stroke: none; }
+.dia .blank { fill: var(--figure-bg, var(--bg, #fff)); stroke: none; }
+.dia .shade { fill: currentColor; fill-opacity: .12; stroke: none; }
+.dia .key { fill: currentColor; fill-opacity: .28; stroke: none; }   /* the one term of a calculation that matters */
+.dia .changing, .dia .bar { fill: currentColor; fill-opacity: .12; stroke: currentColor; stroke-width: 1.6; }
+.dia .unknown { fill: currentColor; fill-opacity: .3; stroke: currentColor; stroke-width: 1.6; }
+.dia .window { fill: none; stroke: currentColor; stroke-width: 1; stroke-dasharray: 2 2; }   /* setup and hold time */
+.dia .blue { --hue: var(--figure-blue, #2a7fc1); } .dia .orange { --hue: var(--figure-orange, #c77700); } .dia .red { --hue: var(--figure-red, #d0402b); }
+.dia path:is(.blue, .orange, .red) { stroke: var(--hue); } .dia path.bar:is(.blue, .orange, .red) { fill: var(--hue); fill-opacity: .28; stroke: currentColor; }
+.dia rect:is(.blue, .orange, .red) { fill: var(--hue); fill-opacity: .28; }
+.dia .dot:is(.blue, .orange, .red) { fill: var(--hue); stroke: none; }
+</style>
+<rect x="-8" y="-8" width="517" height="223" fill="#fff"/>
+<rect class="wave" x="190" y="0" width="310" height="206"/>
+<text class="name" x="345" y="20" text-anchor="middle">Your computer</text>
+<rect class="wave" x="0" y="40" width="100" height="44"/>
+<text x="50" y="58" text-anchor="middle">Device</text>
+<text x="50" y="76" text-anchor="middle">on the Wi-Fi</text>
+<path class="wave second" fill="none" d="M 100 62 L 184 62"/>
+<path class="dot" d="M190 62 L181 65.8 L181 58.2 Z"/>
+<text x="145" y="54" text-anchor="middle">no answer</text>
+<rect class="wave" x="0" y="140" width="100" height="44"/>
+<text x="50" y="167" text-anchor="middle">Your phone</text>
+<path class="wave" fill="none" d="M 100 162 L 199 162"/>
+<path class="dot" d="M205 162 L196 165.8 L196 158.2 Z"/>
+<text x="145" y="154" text-anchor="middle">Tailscale</text>
+<rect class="wave" x="205" y="40" width="100" height="44"/>
+<text x="255" y="67" text-anchor="middle">Browser</text>
+<path class="wave" fill="none" d="M 305 55 L 359 55"/>
+<path class="dot" d="M365 55 L356 58.8 L356 51.2 Z"/>
+<rect class="wave" x="205" y="140" width="100" height="44"/>
+<text x="255" y="158" text-anchor="middle">tailscale</text>
+<text x="255" y="176" text-anchor="middle">serve</text>
+<path class="wave" fill="none" d="M 305 162 L 335 162 L 335 85 L 359 85"/>
+<path class="dot" d="M365 85 L356 88.8 L356 81.2 Z"/>
+<rect class="wave" x="365" y="40" width="120" height="62"/>
+<text class="name" x="425" y="67" text-anchor="middle">Arrakeen</text>
+<text x="425" y="85" text-anchor="middle">127.0.0.1:8787</text>
+<path class="wave" fill="none" d="M 425 102 L 425 134"/>
+<path class="dot" d="M425 140 L421.2 131 L428.8 131 Z"/>
+<text x="433" y="125" text-anchor="start">reads</text>
+<rect class="wave" x="365" y="140" width="120" height="44"/>
+<text x="425" y="167" text-anchor="middle">Session files</text>
+</svg>
