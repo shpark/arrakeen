@@ -6,6 +6,9 @@ import json
 import sys
 from datetime import datetime
 
+if sys.version_info < (3, 11):
+    sys.exit("notices.py needs Python 3.11 or newer.")
+
 from arrakeen_app import notices
 from arrakeen_app.state import StateError
 

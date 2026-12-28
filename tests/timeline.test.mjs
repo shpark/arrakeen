@@ -168,6 +168,9 @@ test("wheel units, trackpads and Shift", () => {
   assert.equal(notch.kind, "zoom");
   assert.ok(notch.factor > 1, "down shows more time");
   near(wheel({deltaY: 3, deltaMode: 1}).factor, notch.factor, 0.01, "three lines are one notch");
+  near(wheel({deltaY: 6, deltaMode: 1}).factor, notch.factor, 0.01, "some browsers double the lines");
+  assert.equal(core.wheelUnit({deltaY: -1, deltaMode: 1}, 400), 33);
+  assert.equal(core.wheelUnit({deltaY: 1, deltaMode: 2}, 400), 400);
   near(wheel({deltaY: 100}).factor * wheel({deltaY: -100}).factor, 1, 1e-9);
   assert.ok(wheel({deltaY: 1, deltaMode: 2}).factor < 2.1, "a page is not a jump to the limit");
   assert.deepEqual(wheel({deltaY: 100, shiftKey: true}), {kind: "pan", px: 100});
@@ -454,3 +457,12 @@ test("a tool name cannot turn the times around", () => inZone("UTC", () => {
   assert.equal(core.periodText([item("a\u2069\u202Eb")], "tool", NOW), "\u2068ab\u2069, 5m 0s, 15:25 to 15:30");
   assert.match(core.periodText([item("Bash"), item("\u0623\u062F\u0627\u0629")], "tool", NOW), /\(Bash, \u2068\u0623\u062F\u0627\u0629\u2069\)/);
 }));
+
+test("periods of subagents: open while the session works, and named in the readout", () => {
+  const activity = {a: {bars: [], tools: [], agents: [[NOW - 3 * H, NOW - 2 * H], [NOW - H, NOW]]}};
+  const lane = status => core.timelineLanes({sessions: [{id: "a", name: "a", status}], activity, generatedAt: NOW})[0].agents;
+  assert.deepEqual(lane("working").map(item => item.open), [false, true]);
+  assert.deepEqual(lane("idle").map(item => item.open), [false, false]);
+  assert.match(core.periodText([lane("idle")[0]], "agents", NOW), /^Subagents, 1h/);
+  assert.match(core.periodText(lane("idle"), "agents", NOW), /^Subagents, 2 periods, 2h/);
+});

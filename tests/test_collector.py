@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -144,7 +145,7 @@ class SessionTest(CollectorCase):
             "memBytes", "startedAt", "lastActivityAt", "version"})
         self.assertEqual((session["model"], session["outputTokens60m"]), (None, 0))
         self.assertGreater(session["memBytes"], 0)
-        self.assertEqual(snap["activity"], {"one": {"bars": [], "tools": []}})
+        self.assertEqual(snap["activity"], {"one": {"bars": [], "tools": [], "agents": []}})
         json.dumps(snap)
 
     def test_reused_pid_ends_the_session(self):
@@ -201,6 +202,39 @@ class SessionTest(CollectorCase):
         self.assertEqual(session["lastReply"], "r" * 599 + "…")
         self.assertEqual(session["prs"], [{"repo": "o/r", "number": 3, "url": url}])
 
+    def test_order_of_sessions(self):
+        self.live("late", 101, startedAt=NOW - HOUR)
+        self.live("early", 102, startedAt=NOW - 2 * HOUR)
+        self.write("gone.jsonl", user(NOW - 5))
+        self.assertEqual([s["id"] for s in self.snap()["sessions"]], ["late", "early", "gone"])
+
+    def test_two_session_files_with_one_id(self):
+        self.live(pid=101, status="idle", statusUpdatedAt=NOW - 5)
+        self.live(pid=102, status="busy", statusUpdatedAt=NOW - 9)
+        self.live(pid=100, status="busy", statusUpdatedAt=NOW - 9)
+        self.assertEqual([(s["pid"], s["status"]) for s in self.snap()["sessions"]],
+                         [(101, "idle")])
+
+    def test_side_chains_are_ignored(self):
+        self.live()
+        self.write("one.jsonl", assistant(NOW - 9, text="main"),
+                   {**assistant(NOW - 5, "m2", 50, text="side"), "isSidechain": True})
+        session = self.session()
+        self.assertEqual((session["lastReply"], session["outputTokens60m"]), ("main", 10))
+
+    def test_at_most_50_pull_requests(self):
+        self.live()
+        self.write("one.jsonl", *({"type": "pr-link", "prNumber": i, "prRepository": "o/r",
+                                   "prUrl": f"https://example.com/{i}"} for i in range(60)))
+        self.assertEqual(len(self.session()["prs"]), 50)
+
+    def test_huge_json_files_are_not_read(self):
+        self.live()
+        with mock.patch("arrakeen_app.collector.MAX_JSON", 10):
+            snap = self.snap()
+        self.assertEqual(snap["sessions"], [])
+        self.assertEqual(len(snap["warnings"]), 1)
+
     def test_cpu_needs_two_samples(self):
         self.live()
         self.assertIsNone(self.session()["cpuPct"])
@@ -254,6 +288,25 @@ class ToolTest(CollectorCase):
         self.assertIsNone(self.tool())
 
 
+    def test_local_command_rows_are_no_prompt(self):
+        self.live()
+        self.write("one.jsonl", user(NOW - 90 * SECOND),
+                   assistant(NOW - 80 * SECOND, tool=("t1", "Bash", {"command": "ls"})),
+                   user(NOW - 50 * SECOND, "<command-name>/model</command-name>", promptSource=None),
+                   user(NOW - 50 * SECOND, "<local-command-stdout>ok</local-command-stdout>",
+                        promptSource=None))
+        self.assertEqual(self.tool()["name"], "Bash")
+        self.assertEqual(self.snap()["activity"]["one"]["bars"], [[NOW - 90 * SECOND, NOW]])
+        self.write("one.jsonl", user(NOW - 9, "<command-name>typed by the user"))
+        self.assertIsNone(self.tool())
+
+    def test_the_newest_of_several_tools(self):
+        self.live()
+        self.write("one.jsonl", *(assistant(NOW - ago, name, tool=(name, name, {}))
+                                  for name, ago in (("old", 9), ("new", 5), ("middle", 7))))
+        self.assertEqual(self.tool()["name"], "new")
+
+
 class ActivityTest(CollectorCase):
     def bars(self):
         return self.snap()["activity"]["one"]["bars"]
@@ -290,6 +343,27 @@ class ActivityTest(CollectorCase):
                      result(start + length, use_id)]
         self.write("one.jsonl", *rows)
         self.assertEqual([t["name"] for t in self.snap()["activity"]["one"]["tools"]], ["long"])
+
+    def test_a_fork_does_not_repeat_the_work_of_its_original(self):
+        a, b = NOW - 10 * HOUR, NOW - HOUR
+        copied = [user(a), assistant(a + 1, tool=("t1", "Bash", {})),
+                  result(a + MINUTE, "t1"), turn_end(a + 2 * MINUTE)]
+        self.live("a-fork", pid=101, startedAt=NOW - HOUR)
+        self.live("b-original", pid=102, startedAt=NOW - 11 * HOUR)
+        self.write("b-original.jsonl", *copied)
+        self.write("a-fork.jsonl", *copied, user(b), turn_end(b + MINUTE))
+        activity = self.snap()["activity"]
+        self.assertEqual(activity["b-original"], {
+            "bars": [[a, a + 2 * MINUTE]],
+            "tools": [{"name": "Bash", "start": a + 1, "end": a + MINUTE}], "agents": []})
+        self.assertEqual(activity["a-fork"], {"bars": [[b, b + MINUTE]], "tools": [], "agents": []})
+
+    def test_last_activity_includes_subagents(self):
+        self.live()
+        self.write("one.jsonl", user(NOW - HOUR), turn_end(NOW - 50 * MINUTE))
+        self.assertEqual(self.session()["lastActivityAt"], NOW - 50 * MINUTE)
+        self.write("one/subagents/workflows/wf_1/agent-a1.jsonl", assistant(NOW - 9))
+        self.assertEqual(self.session()["lastActivityAt"], NOW - 9)
 
 
 class TokenTest(CollectorCase):
@@ -377,6 +451,18 @@ class SubagentTest(CollectorCase):
         self.assertEqual((states["before"], states["run"]), ("stopped", "running"))
         self.assertNotIn("quiet", states)
 
+    def test_agent_periods(self):
+        self.live(status="busy")
+        at = lambda minutes: NOW - minutes * MINUTE
+        self.agent("a", assistant(at(120), "a1"), assistant(at(110), "a2"),
+                   assistant(at(60), "a3"), assistant(at(50), "a4"), finished=True)
+        self.agent("b", assistant(at(112), "b1"), assistant(at(105), "b2"), finished=True)
+        self.agent("open", assistant(at(5), "c1"), assistant(at(2), "c2"), finished=False)
+        self.agent("lost", assistant(at(300), "d1"), finished=False)
+        self.agent("old", assistant(at(26 * 60), "e1"), finished=True)
+        self.assertEqual(self.snap()["activity"]["one"]["agents"], [
+            [at(300), at(300)], [at(120), at(105)], [at(60), at(50)], [at(5), NOW]])
+
     def test_workflow_subagents(self):
         self.live()
         folder = "one/subagents/workflows/wf_1"
@@ -455,6 +541,17 @@ class MessageTest(CollectorCase):
                                ("c", None, "one", "sender-name", "name-one"),
                                ("d", "two", "one", "name-two", "name-one")])
 
+    def test_addresses_of_receivers(self):
+        self.live("one", 101)
+        self.live("two", 102, messagingSocketPath="/run/demo.sock")
+        self.live("three", 103, name="twin")
+        self.live("four", 104, name="twin")
+        self.write("one.jsonl", *self.send("a", NOW - 50, to="uds:/run/demo.sock"),
+                   *self.send("b", NOW - 40, "s2", to="uds:/run/other.sock"),
+                   *self.send("c", NOW - 30, "s3", to="twin"))
+        self.assertEqual([(m["to"], m["toName"]) for m in self.snap()["messages"]],
+                         [("two", "name-two"), (None, None), (None, "twin")])
+
     def test_24_hours_and_length(self):
         self.live("one", 101)
         self.write("one.jsonl", *self.send("old", NOW - 25 * HOUR, "s0"),
@@ -490,6 +587,48 @@ class SafetyTest(CollectorCase):
         for text in texts:
             self.assertIn("[mask", text)
         self.assertNotIn(SECRET[:8], json.dumps(snap))
+
+    def test_every_text_field_is_masked(self):
+        name = f"n {SECRET}"
+        self.live("one", 101, name=name, cwd=f"/work/{SECRET}", kind=name, version=name,
+                  status="shell", jobId="job")
+        self.json("jobs/job/state.json", {"tempo": "blocked", "needs": name})
+        self.write("one.jsonl", assistant(NOW - 50, text=name, model=name),
+                   {"type": "pr-link", "prNumber": 1, "prRepository": name,
+                    "prUrl": f"https://example.com/{SECRET}"},
+                   assistant(NOW - 40, "m2", tool=("t1", name, {"command": name})),
+                   assistant(NOW - 30, "m3", model=name, tool=("s1", "SendMessage", {
+                       "to": name, "message": name})),
+                   result(NOW - 20, "s1", {"msg_id": "x"}),
+                   user(NOW - 10, name, origin=peer("y", name, name=name)))
+        self.write("gone.jsonl", {**user(NOW - 40), "cwd": f"/work/{SECRET}", "version": name},
+                   {"type": "custom-title", "customTitle": name})
+        meta = {"agentType": name, "description": name}
+        self.write("one/subagents/agent-a1.jsonl", assistant(NOW - 9, "m4"))
+        self.json("projects/demo/one/subagents/agent-a1.meta.json", meta)
+        for run in ("wf_1", "wf_2", SECRET):
+            self.write(f"one/subagents/workflows/{run}/agent-{run[:4]}.jsonl",
+                       assistant(NOW - 9, "m5"))
+        self.json("projects/demo/one/workflows/wf_1.json", {"workflowName": name})
+        self.write("one.jsonl", result(NOW, "t", {"runId": "wf_2", "workflowName": name}))
+        # Ids cannot be masked, so what looks like a secret is left out.
+        self.write(f"one/subagents/agent-{SECRET}.jsonl", assistant(NOW - 9, "m6"))
+        self.write(f"{SECRET}.jsonl", user(NOW - 9))
+        self.live(SECRET, 103, name="odd", cwd="/work")
+        snap = self.snap()
+        self.assertNotIn(SECRET[8:20], json.dumps(snap))
+        self.assertEqual([s["id"] for s in snap["sessions"]], ["one", "gone"])
+        self.assertEqual(len(snap["subagents"]), 4)
+        one, gone = snap["sessions"]
+        texts = [one[k] for k in ("name", "cwd", "kind", "version", "statusDetail", "model")]
+        texts += [one["tool"]["name"], one["tool"]["summary"], gone["cwd"], gone["version"]]
+        texts += [one["prs"][0]["url"], one["prs"][0]["repo"], one["lastReply"], gone["name"]]
+        texts += [a["workflow"] for a in snap["subagents"] if a["id"] != "a1"]
+        texts += [a[k] for a in snap["subagents"] if a["id"] == "a1" for k in ("name", "type")]
+        texts += [m["text"] for m in snap["messages"]]
+        self.assertEqual(len(texts), 21)
+        for text in texts:
+            self.assertIn("[mask", text)
 
     def test_corrupt_and_odd_rows(self):
         self.live()

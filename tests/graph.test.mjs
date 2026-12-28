@@ -74,9 +74,9 @@ function auditScene(scene, width, height) {
 }
 
 const LEGIBLE = 0.5;  // a default view below this zoom would hide a layout that sprawls
-function audit(graph, width, height, api = core) {
+function audit(graph, width, height, api = core, legible = LEGIBLE) {
   const fit = api.fitView([...graph.nodes.values()], width, height);
-  const view = fit.k >= LEGIBLE ? fit : {x: width / 2, y: height / 2, k: LEGIBLE};
+  const view = fit.k >= legible ? fit : {x: width / 2, y: height / 2, k: legible};
   const scene = api.graphScene(graph, view, width, height, measure);
   const atEdge = scene.nodes.filter(node => Math.min(node.x, node.y, width - node.x, height - node.y) < 24).length;
   let collisions = 0;
@@ -118,6 +118,20 @@ for (const count of [5, 35, 100]) {
     }
   });
 }
+
+// The panel with default sizes in a laptop window. Many sessions do not fit there with all their names.
+test("a small panel: nothing at the edges, and the known limits of names and zoom", () => {
+  for (const [count, minZoom, maxHidden] of [[5, 1, 0], [35, 0.5, 14], [100, 0.33, 85]]) {
+    for (const [kind, options] of KINDS) {
+      for (const seed of SEEDS) {
+        const {graph} = settled(synthetic(count, {...options, agents: (options.agents ?? 0) * count, seed}), {seed});
+        const {zoom, hidden, ...rest} = audit(graph, 750, 420, core, minZoom);
+        assert.deepEqual(rest, {atEdge: 0, overlaps: 0, collisions: 0}, `${count} ${kind}, seed ${seed}`);
+        assert.ok(zoom >= minZoom && hidden <= maxHidden, `${count} ${kind}, seed ${seed}: zoom ${zoom}, ${hidden} hidden`);
+      }
+    }
+  }
+});
 
 test("35 sessions keep all names, for many more seeds", () => {
   for (let seed = 10; seed < 40; seed++) {

@@ -3,8 +3,9 @@ import random
 import string
 import time
 import unittest
+from concurrent.futures import ProcessPoolExecutor
 
-from arrakeen_app.mask import MASK, mask, mask_deep
+from arrakeen_app.mask import MASK, mask
 
 # Fake secrets are generated here so that no secret-shaped text is stored in the repo.
 _rng = random.Random(7)
@@ -20,6 +21,9 @@ def hexa(n):
 
 
 class KeyShapes(unittest.TestCase):
+    def setUp(self):
+        _rng.seed(7)  # the same strings, whichever tests ran before
+
     def test_known_key_formats(self):
         upper = string.ascii_uppercase + string.digits
         keys = {
@@ -153,11 +157,87 @@ class NamedSecrets(unittest.TestCase):
         ):
             self.check(template)
 
+    def test_command_flags(self):
+        for template in (
+            "mysql -u root -p@@ shop",
+            "docker exec db mysqldump -uroot -p'@@' shop > out.sql",
+            "sshpass -p @@ ssh bob@example.com",
+            "sshpass -p@@ ssh bob@example.com",
+            'docker login -u bob -p "@@" registry.example.com',
+            "mongosh -u bob -p @@ --host db",
+            "redis-cli -h db -a @@ ping",
+            "curl -ubob:@@ https://example.com",
+            "curl -su bob:@@ https://example.com",
+            "curl -s \\\n  -u 'bob:@@' https://example.com",
+            "curl https://example.com --cookie 'sid=@@'",
+            "htpasswd -bnB bob @@",
+            "htpasswd -b .htpasswd bob @@ && ls",
+            "ssh-keygen -t ed25519 -N '@@' -f key",
+            "smbclient -U bob%@@ //files/share",
+            "echo @@ | sudo -S ls",
+            "echo '@@' | docker login -u bob --password-stdin",
+        ):
+            if "cookie" in template:
+                self.assertNotIn("hunt", mask(template.replace("@@", "hunt" + "er2")))
+            else:
+                self.check(template)
+        self.check('curl -u "bob:@@" https://example.com', "two words")
+        self.check("curl -u bob:@@ https://example.com", "123456")
+
+    def test_short_names(self):
+        for template in (
+            "PASS=@@", "pass: @@", '{"pass":"@@"}', "DBPASS=@@", "pwd=@@", "pw: @@", "otp=@@",
+            "Server=db;User=bob;Pwd=@@", "https://example.com/?pass=@@&b=1", "SALT=@@",
+            "Passwort: @@", "비밀번호: @@", "tool --pass @@",
+        ):
+            self.check(template)
+        self.check("otp=@@", "123456")
+        for template in ("HMAC_KEY=@@", "DEPLOY_KEY: @@", "KEY=@@", "tool --key @@"):
+            self.check(template, "0a1b" * 8)
+            self.check(template, "aB3d" * 5)
+
+    def test_names_without_a_separator(self):
+        for template in (
+            "set -gx API_KEY @@",
+            "set -g -x API_KEY '@@'",
+            "setenv API_KEY @@",
+            "setx API_KEY @@",
+            "aws configure set aws_secret_access_key @@",
+            "machine example.com login bob password @@",
+            "machine example.com\n  login bob\n  password @@\n",
+            "ALTER USER bob WITH PASSWORD '@@';",
+            "CREATE USER bob IDENTIFIED BY '@@';",
+            "<password>@@</password>",
+            '<add key="password" value="@@"/>',
+            '{"name":"DB_PASSWORD","value":"@@"}',
+            '{\\"name\\": \\"DB_PASSWORD\\", \\"value\\": \\"@@\\"}',
+            "- name: DB_PASSWORD\n  value: @@\n",
+            'requests.get(url, auth=("bob", "@@"))',
+            "password[0]=@@",
+            "the password is @@.",
+            'the password is "@@"',
+            "비밀번호는 @@",
+        ):
+            self.check(template)
+
+    def test_yaml_value_on_the_next_lines(self):
+        self.check("a: 1\npassword: |\n  @@\nb: 2\n")
+        self.check("db:\n  password: >-\n    @@\n  user: bob", "one\n\n    two")
+        self.check("password:\n  @@\n")
+        self.check("- secret: |2-  # comment\n    @@")
+
+    def test_url_password_with_a_slash(self):
+        self.check("postgres://bob:@@@db/x", "ab/cd")
+
     def test_masking_twice_changes_nothing(self):
         for text in (
             "password=abc x",
             '{"token":"abc"}',
             "Authorization: Bearer abcdef123",
+            "password: |\n  abc\n",
+            "curl -u 'bob:a b' -b 'sid=abc' https://example.com",
+            "set -gx API_KEY abc",
+            "echo abc | sudo -S ls",
             "https://bob:pw@example.com/?token=abc&x=1",
             "tool --secret abc",
             "DB_SECRET=postgres://bob:pw@db/x",
@@ -199,45 +279,39 @@ class Harmless(unittest.TestCase):
             "scikit task-force-of-very-long-names sk-learn-like-package-name",
             "toolu_" + rnd(24),
             "password:\nnext line",
+            "if token:\n    return load(token)",
+            "password:\n  type: string\n  minLength: 8",
+            "tool -p 8080 && mkdir -p /work/demo && cp -p a b",
+            "docker run --name mysql -p3306:3306 -u 1000:1000 mysql:8",
+            "mysql -u bob -p shop",
+            'ssh-keygen -t ed25519 -N "" -f key',
+            "curl -s -b cookies.txt -o out https://example.com:8080/a",
+            'echo "$PASS" | sudo -S ls',
+            "echo done | tee log",
+            "# pass 97, pass: 12, fail: 0, pass: 12/12, PASS=3",
+            "first pass: fix the parser",
+            "PWD=/work/demo pwd: ~/demo",
+            "salt: a pinch",
+            "KEY=value SORT_KEY=createdAt key: name, --key invoice-test-server",
+            "CACHE_KEY=" + digest,
+            "ssh --key /work/demo/id_ed25519",
+            "the password is wrong, the token is 500k, the secret is that it works",
+            "set -e; set -x; set the token limit",
+            '<label for="password">Password</label>',
+            '{"name": "path", "value": "/work/demo"}',
+            "git+ssh://example.com:8080/a/b@v1",
             "토큰 사용량은 500입니다",
         ):
             with self.subTest(text):
                 self.assertEqual(mask(text), text)
 
 
-class Deep(unittest.TestCase):
-    def test_nested(self):
-        source = {
-            "name": "demo",
-            "password": "x y",
-            "pin_secret": 1234,
-            "credentials": {"user": "bob"},
-            "contextTokens": 500,
-            "tokens": {"input": 5},
-            "refresh_tokens": ["abc123xyz"],
-            "apiKey": None,
-            "list": [{"token": "abc"}, "password=abc", 5, None, True],
-            "argv": ["tool", "--password", "abc", "--verbose"],
-            3: ("a", "secret=b"),
-        }
-        before = repr(source)
-        self.assertEqual(
-            mask_deep(source),
-            {
-                "name": "demo",
-                "password": MASK,
-                "pin_secret": MASK,
-                "credentials": MASK,
-                "contextTokens": 500,
-                "tokens": {"input": 5},
-                "refresh_tokens": [MASK],
-                "apiKey": None,
-                "list": [{"token": MASK}, "password=" + MASK, 5, None, True],
-                "argv": ["tool", "--password", MASK, "--verbose"],
-                3: ("a", "secret=" + MASK),
-            },
-        )
-        self.assertEqual(repr(source), before)
+def mask_time(case):
+    piece, prefix, size = case
+    text = prefix + (piece * (size // len(piece) + 1))[:size]
+    start = time.process_time()
+    mask(text)
+    return time.process_time() - start
 
 
 class Speed(unittest.TestCase):
@@ -250,15 +324,19 @@ class Speed(unittest.TestCase):
             "authorization:", "authorization: digest", "cookie:a", "cookie: ", "-u a:", "sk-",
             "-sk-a", "eyJ", "-eyJa", "SG.", "-SG.aaaaaaaaaaaaaaaaaaaaa", "-ghp_", "?key=",
             "-----BEGIN ", "-----BEGIN PRIVATE" + " KEY-----", "-----END ", "api key", "\n", "é",
+            "mysql ", "mysql -p", "curl -u ", "curl -u a:b ", "curl -b a=", 'curl "', "curl '", "curl \\",
+            "htpasswd ", "htpasswd -b ", "echo ", "echo a |", "echo a | sudo ", "setenv ", "set -a ",
+            "set -x token ", "<token>", "<token ", "name: token value", "name: token value: ", "name:",
+            "machine ", "machine a login b ", "identified by ", "identified with ", "password '",
+            "auth=('", "password is ", "password[", "password:\n", "password:\n ", "password: |\n ",
+            " password:\n\n", "- password: |\n", "x://a:/", "KEY=", "pass=", "-N ", "\n ",
             "token: str", "password: str |", "os.environ", "token=os.environ", "token=process.env ",
         ]
-        for piece in pieces:
-            for prefix, size in (("", 1_000_000), ("password=", 200_000), ('tokens="', 200_000)):
-                text = prefix + (piece * (size // len(piece) + 1))[:size]
-                start = time.process_time()
-                mask(text)
-                spent = time.process_time() - start
-                with self.subTest(piece, prefix=prefix):
+        cases = [(piece, *rest) for piece in pieces for rest in (
+            ("", 1_000_000), ("password=", 200_000), ('tokens="', 200_000))]
+        with ProcessPoolExecutor(4) as pool:
+            for case, spent in zip(cases, pool.map(mask_time, cases, chunksize=4)):
+                with self.subTest(case):
                     self.assertLess(spent, 4)
 
 

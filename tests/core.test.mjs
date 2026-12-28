@@ -177,7 +177,8 @@ test("only https links", () => {
 
 test("shortcuts stay quiet while typing, with modifiers and on controls", () => {
   const press = (key, place = "page", more = {}) => core.shortcut({key, ...more}, place);
-  assert.equal(press("j"), "next");
+  const actions = {"/": "search", j: "next", k: "previous", Enter: "select", Escape: "clear", " ": "motion", n: "notices", "?": "help"};
+  for (const [key, action] of Object.entries(actions)) assert.equal(press(key), action, key);
   assert.equal(press("?", "page", {shiftKey: true}), "help");
   assert.equal(press("x"), null);
   assert.equal(press("j", "field"), null);

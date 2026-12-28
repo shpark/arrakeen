@@ -246,9 +246,10 @@
   #notice-panel .button { user-select: none; }
   #notice-foot { padding: 8px 16px; background: var(--sand-3); font-size: 12.5px; overflow-wrap: anywhere; }
 
-  dialog { border: 1px solid var(--soft); border-radius: 8px; background: var(--sand-1); color: var(--ink); padding: 20px 24px; width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; }
+  dialog { border: 1px solid var(--soft); border-radius: 8px; background: var(--sand-1); color: var(--ink); padding: 20px 24px; width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; scrollbar-color: var(--line) transparent; scrollbar-width: thin; }
   dialog::backdrop { background: rgb(46 38 24 / .35); }
   dialog h2 { font-size: 19px; margin-bottom: 12px; }
+  dialog h2:focus { outline: none; }  /* takes the focus only so that the dialog opens at its top */
   dialog h3 { margin: 16px 0 4px; }
   dialog form { margin-top: 18px; }
   dialog p + .keys { margin-top: 8px; }
@@ -364,8 +365,9 @@
     <section class="panel" id="timeline" aria-label="Activity">
       <header><h2>Activity</h2>
         <ul id="time-key" aria-label="Legend">
-          <li><svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 1H24V11H0Z"/></svg><span>Turn<span class="long"> of work</span></span></li>
-          <li><svg viewBox="0 0 24 12" aria-hidden="true"><path class="run" d="M0 5H24V7H0Z"/></svg><span>Tool<span class="long">, 30 s or longer</span></span></li>
+          <li><svg viewBox="0 0 24 12" aria-hidden="true"><path d="M0 1H24V11H0Z"/></svg><span>Turn</span></li>
+          <li><svg viewBox="0 0 24 12" aria-hidden="true"><path class="run" d="M0 5H24V7H0Z"/></svg><span>Tool<span class="long">, 30 s+</span></span></li>
+          <li><svg viewBox="0 0 24 12" aria-hidden="true"><path fill-rule="evenodd" d="M0 1H24V11H0ZM1 2V10H23V2Z"/></svg><span>Subagents</span></li>
         </ul>
         <button class="button" id="time-now" type="button"></button></header>
       <p class="empty" id="time-empty" hidden></p>
@@ -386,10 +388,10 @@
     </section>
   </div>
 </main>
-<div id="time-readout" aria-hidden="true" hidden><div class="name one-line" dir="auto"></div><div></div><div class="soft"></div><div class="soft"></div></div><!-- outside of #work, whose filter for old data would move it -->
+<div id="time-readout" aria-hidden="true" hidden><div class="name one-line" dir="auto"></div><div></div><div class="soft"></div><div class="soft"></div><div class="soft"></div></div><!-- outside of #work, whose filter for old data would move it -->
 
 <dialog id="help" aria-labelledby="help-title">
-  <h2 id="help-title">Keyboard shortcuts</h2>
+  <h2 id="help-title" tabindex="-1" autofocus>Keyboard shortcuts</h2>
   <dl class="keys" id="keys"></dl>
   <h3>Panels</h3>
   <p>Drag a divider, or focus it with Tab and press the arrow keys. Hold Shift for larger steps. Double-click a divider to reset it.</p>
@@ -1297,6 +1299,12 @@ globalThis.ArrakeenCore = (() => {
     return `${text} Most messages: ${top}. The session list has all sessions.`;
   }
 
+  /** Pixels per unit of a wheel event. A notch is about 100 px, or 3 lines, which some browsers send as 6. */
+  function wheelUnit(event, page) {
+    if (event.deltaMode === 1) return Math.min(33, 100 / Math.max(Math.abs(event.deltaX || 0), Math.abs(event.deltaY || 0), 1));
+    return event.deltaMode === 2 ? page : 1;
+  }
+
   // ----- timeline: the view -----
   // A view is {end, span, follow}: the time at the right border, the milliseconds across the width, and
   // whether the end moves with the clock. `now` is the clock of the panel: it stops with the motion and
@@ -1305,7 +1313,6 @@ globalThis.ArrakeenCore = (() => {
   const DAY = 86400000, MIN_SPAN = 60000;
   const NEAR = 8;          // px from now where a move snaps to it
   const EDGE = 48;         // px at the right border where a zoom stays attached to now
-  const PX_PER_LINE = 33;  // a wheel notch is 3 lines or 100 px
 
   const timeAt = (view, x, width) => view.end - (1 - x / width) * view.span;
   const xOfTime = (view, at, width) => (1 - (view.end - at) / view.span) * width;
@@ -1346,7 +1353,7 @@ globalThis.ArrakeenCore = (() => {
    * last: {kind, at} of the event before. A gesture on a trackpad keeps its kind when it is a little oblique.
    */
   function wheelMove(event, width, last = null) {
-    const unit = event.deltaMode === 1 ? PX_PER_LINE : event.deltaMode === 2 ? width * 0.9 : 1;
+    const unit = wheelUnit(event, width * 0.9);
     const dx = (event.deltaX || 0) * unit, dy = (event.deltaY || 0) * unit, ax = Math.abs(dx), ay = Math.abs(dy);
     let kind = event.ctrlKey ? "zoom" : event.shiftKey || ax > ay ? "pan" : "zoom";
     if (!event.ctrlKey && !event.shiftKey && last && event.timeStamp - last.at < 200
@@ -1439,8 +1446,8 @@ globalThis.ArrakeenCore = (() => {
   /** One lane per session, in the order of the list without filters. */
   function timelineLanes({sessions, activity, generatedAt}) {
     return sortSessions(sessions).map(session => {
-      const {bars, tools} = activity?.[session.id] ?? {}, working = session.status === "working";
-      return {session, bars: cleanPeriods(bars, generatedAt, working),
+      const {bars, tools, agents} = activity?.[session.id] ?? {}, working = session.status === "working";
+      return {session, bars: cleanPeriods(bars, generatedAt, working), agents: cleanPeriods(agents, generatedAt, working),
               tools: cleanPeriods(tools, generatedAt, working || session.status === "waiting")};
     });
   }
@@ -1514,10 +1521,11 @@ globalThis.ArrakeenCore = (() => {
     const [first] = items, end = Math.max(...items.map(item => endOf(item, now)));
     const between = `${clock(first.start, now, seconds)} to ${clock(end, now, seconds)}`;
     if (items.length === 1) {
-      const name = what === "turn" ? "Turn" : isolated(lineName(first.name)), took = duration(end - first.start);
+      const name = what === "turn" ? "Turn" : what === "agents" ? "Subagents" : isolated(lineName(first.name)), took = duration(end - first.start);
       return first.open ? `${name}, ${took} so far, since ${clock(first.start, now, seconds)}` : `${name}, ${took}, ${between}`;
     }
     const covered = duration(coveredTime(items, first.start, now)), names = [...new Set(items.map(item => isolated(lineName(item.name))))];
+    if (what === "agents") return `Subagents, ${items.length} periods, ${covered} of work, ${between}`;
     return what === "turn" ? `${items.length} turns, ${covered} of work, ${between}`
       : `${items.length} tool runs (${names.slice(0, 3).join(", ")}${names.length > 3 ? ", \u2026" : ""}), ${covered}, ${between}`;
   }
@@ -1809,7 +1817,11 @@ globalThis.ArrakeenCore = (() => {
       if (s.status === "working") bars.push([s.statusSince, now]);
       else if (running && !every) bars.push([s.statusSince - 9 * MIN_, s.statusSince]);
       if (running && s.tool && now - s.tool.startedAt >= 30 * S) tools.push({name: s.tool.name, start: s.tool.startedAt, end: now});
-      activity[s.id] = {bars, tools};
+      // Subagents often go on for a while after the turn that started them.
+      const agents = i % 2 ? [] : bars.slice(0, -1).filter((_, n) => n % 3 === 0).map(([start, end]) => [end - 2 * MIN_, end + 0.25 * period]);
+      const open = subagents.filter(a => a.sessionId === s.id && a.status === "running").map(a => a.startedAt);
+      if (open.length) agents.push([Math.min(...open), now]);
+      activity[s.id] = {bars, tools, agents: agents.filter(([, end]) => end <= now)};
     });
 
     const cpu = wave(9, 18, 46);
@@ -1830,7 +1842,7 @@ globalThis.ArrakeenCore = (() => {
           movedSizes, middle, FORCES, DEFAULT_FORCES, parseForces, repulsion, nodeRadius, graphLinks, createGraph,
           syncGraph, heatAll, isWarm, isFading, stepFades, stepGraph, settleGraph, dragNode, dropNode, releaseNode,
           zoomAt, toWorld, fitView, revealView, hitNode, linkCurve, shortenRight, lineName, placeLabels, graphScene, graphSummary,
-          DAY, MIN_SPAN, timeAt, xOfTime, viewAtNow, panTime, zoomTime, followClock, wheelMove, TIMELINE_KEYS, timelineKey, nowLabel,
+          DAY, MIN_SPAN, timeAt, xOfTime, viewAtNow, panTime, zoomTime, followClock, wheelUnit, wheelMove, TIMELINE_KEYS, timelineKey, nowLabel,
           dayText, timeTicks, timelineLanes, timeRuns, coveredTime, hitRun, laneAt, laneHeight, nameColumn, periodText, readoutPlace,
           timelineSummary, clamp, noticeView, listNotices, seenMark, unseenNotices, markSeen, parseSeen, heldBack, snoozeChoices,
           wakeText, demoNotices, demoSnapshot};
@@ -2627,8 +2639,7 @@ canvas.addEventListener("wheel", event => {
   // On a small screen the page scrolls; there the wheel zooms only with Ctrl, like a pinch.
   if (!event.ctrlKey && getComputedStyle(document.body).overflowY === "auto") return;
   event.preventDefault();
-  const lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
-  const amount = core.clamp(event.deltaY * lines, -240, 240) * (event.ctrlKey ? 0.01 : 0.0015);
+  const amount = core.clamp(event.deltaY * core.wheelUnit(event, 400), -240, 240) * (event.ctrlKey ? 0.01 : 0.0015);
   graph.view = core.zoomAt(graph.view, event.offsetX, event.offsetY, Math.exp(-amount));
   graph.goal = null;
   graph.automatic = false;
@@ -2931,9 +2942,16 @@ function drawTimeline(stale, over) {
   brush.clip();
   const bar = Math.round(lane / 2), first = Math.floor(timeScroll.scrollTop / lane);
   for (let i = first; i < lanes.length; i++) {
-    const top = AXIS + i * lane - timeScroll.scrollTop, middle = top + lane / 2, {session, bars, tools} = lanes[i];
+    const top = AXIS + i * lane - timeScroll.scrollTop, middle = top + lane / 2, {session, bars, tools, agents} = lanes[i];
     if (top > height) break;
     brush.globalAlpha = session.status === "ended" ? 0.5 : 1;
+    for (const run of core.timeRuns(agents, view, width, clock, true)) {  // hollow, behind the solid turns
+      brush.fillStyle = color[run.open ? "spice" : "handle"];
+      box(run.x0, middle - bar / 2, run.x1, 1);
+      box(run.x0, middle + bar / 2 - 1, run.x1, 1);
+      box(run.x0, middle - bar / 2, run.x0 + 1, bar);
+      if (!run.open) box(run.x1 - 1, middle - bar / 2, run.x1, bar);
+    }
     for (const run of core.timeRuns(bars, view, width, clock, true)) {
       brush.fillStyle = color[run.open ? "spice" : "handle"];
       box(run.x0, middle - bar / 2, run.x1, bar);
@@ -2961,11 +2979,12 @@ function showReadout(lane) {
   const box = $("time-readout"), {at, view, clock, width} = timeline;
   setHidden(box, !lane);
   if (!lane) return;
-  const seconds = view.span / width < 5000, [name, time, turn, tool] = box.children;
+  const seconds = view.span / width < 5000, [name, time, turn, tool, agent] = box.children;
   setText(name, core.lineName(lane.session.name));
   setText(time, core.clock(core.timeAt(view, at.x, width), clock, seconds));
   for (const [node, what, runs] of [[turn, "turn", core.timeRuns(lane.bars, view, width, clock, true)],
-                                    [tool, "tool", core.timeRuns(lane.tools, view, width, clock)]]) {
+                                    [tool, "tool", core.timeRuns(lane.tools, view, width, clock)],
+                                    [agent, "agents", core.timeRuns(lane.agents, view, width, clock, true)]]) {
     const items = core.hitRun(runs, at.x, view, width, clock);
     setHidden(node, !items);
     if (items) setText(node, core.periodText(items, what, clock, seconds));
@@ -3660,6 +3679,7 @@ async function readEvents(token, controller) {
     alive();
     const response = await fetch("/api/events", {
       headers: {Authorization: "Bearer " + token}, signal: controller.signal,
+      cache: "no-store",  // otherwise Firefox lets a second tab wait for the first one
     });
     if (stream !== controller) return null;
     if (response.status === 401) return "refused";

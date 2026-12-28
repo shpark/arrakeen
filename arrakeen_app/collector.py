@@ -8,6 +8,7 @@ import threading
 import time
 from collections import Counter, deque
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
 from .machine import Machine
@@ -18,11 +19,14 @@ MINUTE = 60_000
 HOUR = 60 * MINUTE
 DAY = 24 * HOUR
 LONG_TOOL = 30_000
+AGENT_GAP = 15 * 60_000  # a silent subagent may still run a tool, which takes 10 minutes at most by default
 MAX_JSON = 32 << 20
 
 MAIN_ROWS = ("assistant", "user", "attachment", "call-started", "last-prompt", "pr-link",
              "system", "custom-title", "agent-name", "ai-title")
 TITLE_ROWS = {"custom-title": "customTitle", "agent-name": "agentName", "ai-title": "aiTitle"}
+# Rows of commands that Claude Code handles itself.
+LOCAL_COMMAND = ("<command-name>", "<local-command-")
 # The first of these found in a tool's input becomes the tool summary.
 SUMMARY_KEYS = ("description", "command", "file_path", "notebook_path", "pattern", "query",
                 "url", "summary", "skill", "subject", "path", "prompt", "message")
@@ -73,7 +77,12 @@ def safe_name(value):
 
 def shown_id(value):
     """An id that is safe to print: it must not itself look like a secret."""
-    return value if safe_name(value) and mask(value) == value else None
+    return value if safe_name(value) and _unmasked(value) else None
+
+
+@lru_cache(maxsize=10_000)  # file names are checked again on every refresh
+def _unmasked(value):
+    return mask(value) == value
 
 
 def version_key(version):
@@ -160,11 +169,20 @@ class AgentTranscript(Transcript):
         self.agent_id, self.run_id = agent_id, run_id
         super().__init__(path, session_id, shared)
 
+    def clear(self):
+        super().clear()
+        self.spans = deque(maxlen=200)  # periods of work: a continued subagent has several
+
     def on_row(self, row):
         if row.get("type") not in self.wanted:
             return
         at = millis(row.get("timestamp"))
         self.touch(at)
+        if at is not None:
+            if self.spans and at - self.spans[-1][1] <= AGENT_GAP:
+                self.spans[-1][1] = max(self.spans[-1][1], at)
+            else:
+                self.spans.append([at, at])
         message = as_dict(row.get("message"))
         if row["type"] == "assistant" and message.get("model") != "<synthetic>":
             self.count_tokens(message, at)
@@ -269,6 +287,9 @@ class MainTranscript(Transcript):
                 str(b.get("text", "")) for b in blocks(message, "text"))
             if text.startswith("[Request interrupted"):
                 self._end_turn(at)
+            elif text.startswith(LOCAL_COMMAND) and not (
+                    row.get("origin") or row.get("promptSource")):
+                pass  # such as /model: no turn, and it can come while one runs
             elif row.get("origin") or row.get("promptSource") or not row.get("isMeta"):
                 # Peer messages and task notifications can arrive while a tool still runs.
                 sender = as_dict(row.get("origin")).get("kind")
@@ -471,7 +492,7 @@ class Collector:
 
     @staticmethod
     def _pick_session(d):
-        session_id, pid = safe_name(d.get("sessionId")), number(d.get("pid"))
+        session_id, pid = shown_id(d.get("sessionId")), number(d.get("pid"))
         if not session_id or pid is None:
             raise ValueError
         return {
@@ -490,7 +511,7 @@ class Collector:
         for project in self._scan(self.dir / "projects"):
             for entry in self._scan(project.path):
                 if entry.name.endswith(".jsonl"):
-                    session_id = safe_name(entry.name[:-6])
+                    session_id = shown_id(entry.name[:-6])
                     if not session_id:
                         continue
                     mtime = self._mtime(entry)
@@ -570,6 +591,10 @@ class Collector:
             if at >= now - HOUR:
                 tokens[owner(session_ids)] += count
 
+        agent_at = {}  # session id -> its latest subagent row
+        for agent in self.agents.values():
+            agent_at[agent.session_id] = max(agent_at.get(agent.session_id, 0), agent.last_at or 0)
+
         sessions, activity = [], {}
         for session_id in {**self.live, **by_session}:
             # One id can have files in two project folders; the most recent one leads.
@@ -577,10 +602,13 @@ class Collector:
             try:
                 session = self._session(session_id, files, tokens[session_id], now)
                 if session:
+                    session["lastActivityAt"] = max(session["lastActivityAt"] or 0,
+                                                    agent_at.get(session_id, 0)) or None
                     activity[session_id] = self._activity(session, files, now)
                     sessions.append(session)
             except Exception as error:
                 self._warn("a session could not be shown", error)
+        self._drop_copies(activity, owner, now)
         sessions.sort(key=lambda s: (s["status"] == "ended", -(s["startedAt"] or 0), s["id"]))
 
         subagents = []
@@ -592,6 +620,9 @@ class Collector:
                     self._warn("a subagent could not be shown", error)
         subagents.sort(key=lambda a: (a["startedAt"] or 0, a["id"]))
 
+        running = {(a["sessionId"], a["id"]) for a in subagents if a["status"] == "running"}
+        self._add_agent_periods(activity, owner, running, now)
+
         versions = {s["version"] for s in sessions if s["version"]}
         return {
             "v": 1, "generatedAt": now,
@@ -602,6 +633,43 @@ class Collector:
             "warnings": [text if n == 1 else f"{text}, {n} times"
                          for text, n in sorted(self._warnings.items())],
         }
+
+    @staticmethod
+    def _drop_copies(activity, owner, now):
+        """A forked transcript repeats finished turns and tools: only the original shows them."""
+        def key(item):
+            return tuple(item.values() if isinstance(item, dict) else item)
+
+        for kind in ("bars", "tools"):
+            holders = {}
+            for session_id, lane in activity.items():
+                for item in lane[kind]:
+                    holders.setdefault(key(item), set()).add(session_id)
+            for session_id, lane in activity.items():
+                lane[kind] = [item for item in lane[kind]
+                              if now in key(item) or owner(holders[key(item)]) == session_id]
+
+    def _add_agent_periods(self, activity, owner, running, now):
+        """Per session, the times when at least one of its subagents worked."""
+        holders, spans = {}, {}
+        for agent in self.agents.values():
+            holders.setdefault(agent.agent_id, set()).add(agent.session_id)
+        for agent in self.agents.values():
+            if owner(holders[agent.agent_id]) != agent.session_id:
+                continue
+            own = [list(span) for span in agent.spans]
+            # A subagent that never reported its end counts as running, but not as working for ever.
+            if (own and (agent.session_id, agent.agent_id) in running
+                    and now - own[-1][1] <= AGENT_GAP):
+                own[-1][1] = max(own[-1][1], now)
+            spans.setdefault(agent.session_id, []).extend(s for s in own if s[1] >= now - DAY)
+        for session_id, lane in activity.items():
+            lane["agents"] = merged = []
+            for start, end in sorted(spans.get(session_id, [])):
+                if merged and start <= merged[-1][1]:
+                    merged[-1][1] = max(merged[-1][1], end)
+                else:
+                    merged.append([start, end])
 
     def _owner(self, by_session):
         """A function that picks the original among sessions that share a copied row."""
@@ -700,7 +768,9 @@ class Collector:
         return {"bars": sorted(bars), "tools": sorted(tools, key=lambda t: t["start"])}
 
     def _subagent(self, agent, parents, now):
-        """A list with one entry, or an empty one when the subagent is too old to show."""
+        """A list with one entry, or an empty one when the subagent is not to be shown."""
+        if not shown_id(agent.agent_id):
+            return []
         meta = self._json(agent.tail.path[:-6] + ".meta.json", lambda d: {
             "type": clean(d.get("agentType"), 100), "name": clean(d.get("description"), 200),
             "finished": d.get("finished") is True})
@@ -712,7 +782,7 @@ class Collector:
             run = self._json(f"{session_folder}/workflows/{agent.run_id}.json", lambda d: {
                 "status": d.get("status"), "name": clean(d.get("workflowName"), 200)}) or {}
             names = [p.run_names[agent.run_id] for p in parents if agent.run_id in p.run_names]
-            workflow = run.get("name") or next(iter(names), None) or agent.run_id
+            workflow = run.get("name") or next(iter(names), None) or clean(agent.run_id)
             done = agent.agent_id in journal.results
             over = run.get("status") in ("completed", "killed")
             known = agent.agent_id in journal.started

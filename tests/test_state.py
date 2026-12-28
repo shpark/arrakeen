@@ -11,7 +11,6 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from arrakeen_app import state
 from arrakeen_app.state import PortFile, StateError, load_token, running_port, state_dir
 
 
@@ -185,10 +184,10 @@ class UrlCommandTest(StateCase):
 
     def test_url(self):
         done = self.url()
-        token = (self.home / "state/token").read_text().strip()
-        self.assertEqual(done.stdout, f"http://127.0.0.1:{state.DEFAULT_PORT}/#token={token}\n")
-        self.assertIn("not running", done.stderr)
-        self.assertNotIn(token, done.stderr)
+        self.assertEqual((done.returncode, done.stdout), (1, ""))  # no address, no token
+        self.assertRegex(done.stderr, r"^The server is not running.*\n$")
+        token = load_token(self.home / "state")
+        self.assertNotIn(token, self.url().stderr)
 
         held = PortFile(self.home / "state")
         self.addCleanup(held.close)

@@ -8,6 +8,9 @@ import os
 import sys
 import time
 
+if sys.version_info < (3, 11):
+    sys.exit("Arrakeen needs Python 3.11 or newer.")
+
 from arrakeen_app import state
 from arrakeen_app.collector import Collector
 from arrakeen_app.server import Hub, Server
@@ -49,13 +52,10 @@ def cmd_serve(args):
 
 def cmd_url(args):
     folder = state.state_dir(args.claude_dir)
-    token = state.load_token(folder)
     port = state.running_port(folder)
-    if port is None:
-        port = state.DEFAULT_PORT
-        print("The server is not running. Start it with: python3 arrakeen.py serve",
-              file=sys.stderr)
-    print(f"http://127.0.0.1:{port}/#token={token}")
+    if port is None:  # without it another program could sit on the port and get the token
+        sys.exit("The server is not running. Start it with: python3 arrakeen.py serve")
+    print(f"http://127.0.0.1:{port}/#token={state.load_token(folder)}")
 
 
 def port_number(text):

@@ -27,6 +27,8 @@ Checked against Claude Code 2.1.358 on Linux. The format is undocumented and may
   - `last-prompt`.lastPrompt; last non-empty assistant `text` block = last reply.
   - `pr-link` {prNumber,prUrl,prRepository}: repeats often, dedupe by URL. Only https URLs.
   - `system` subtype `turn_duration` {durationMs,timestamp}: end of a turn.
+  - `user` rows without `origin` and `promptSource` whose text starts with `<command-name>` or
+    `<local-command-` come from commands Claude Code handles itself (/model): not a prompt.
   - `custom-title`, `agent-name`, `ai-title`: name fallback, in that order, for ended sessions.
   - Sent message: assistant tool_use `SendMessage` (input.message, summary, to), whose user row has
     toolUseResult.msg_id. Received: `origin` {kind:"peer",msg_id,body,name,from,verifiedPeerPid,
@@ -59,9 +61,11 @@ hundreds of MB, so stream, never load a whole file. Keep only bounded state in m
      subagents:[{id,sessionId,name,type,status:"running|done|stopped|unknown",startedAt,
                  lastActivityAt,workflow}],
      messages:[{id,at,from,to,fromName,toName,text}],
-     activity:{<sessionId>:{bars:[[start,end]],tools:[{name,start,end}]}},
+     activity:{<sessionId>:{bars:[[start,end]],tools:[{name,start,end}],
+                            agents:[[start,end]]}},
      warnings:[str]}
 - sessions: running ones, plus `ended` ones active in the last 24 h (pid, cpuPct, memBytes, tool null).
+- lastActivityAt: the newest row of the main transcript or of a subagent.
 - cpuPct: percent of ONE core over the interval, summed over the process and its descendants, null on
   the first sample. machine.cpuPct is 0-100 of all cores. memBytes: RSS summed over the same tree
   (shared pages counted more than once).
@@ -70,6 +74,9 @@ hundreds of MB, so stream, never load a whole file. Keep only bounded state in m
 - messages: last 24 h, by time. from/to are session ids or null when unresolvable.
 - activity: last 24 h. bar = one turn, from its prompt to turn_duration; an unfinished turn ends now if
   the session is working, else at its last row. tools: calls of 30 s or longer.
+  A finished turn or tool that a forked transcript copied belongs to the original only.
+  agents: when at least one subagent worked, merged. A pause of over 15 min splits a subagent's time; a
+  running one counts up to now unless it has been silent for longer than that.
 - lastPrompt/lastReply: 600 chars; tool.summary: 160; message text: 1000; ellipsis when cut.
 - Bars and tools that began before the window keep their true start: the page must clip them.
 

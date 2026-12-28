@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from arrakeen_app.machine import PAGE, TICKS, Machine, parse_stat
@@ -110,6 +111,14 @@ class MachineTest(unittest.TestCase):
         self.assertEqual(result["swap"], {"total": 51200, "used": 30720})
         self.assertEqual([d["path"] for d in result["disk"]], ["/"])
         self.assertGreater(result["disk"][0]["total"], 0)
+
+    def test_network_mounts_are_never_asked(self):
+        folder = str(self.proc.root)
+        (self.proc.root / "mounts").write_text(f"/dev/fake / ext4 rw 0 0\nnfs:/x {folder} nfs rw 0 0\n")
+        with mock.patch("os.statvfs", side_effect=os.statvfs) as asked:
+            self.machine.sample()
+            self.machine.summary()
+        self.assertEqual([call.args[0] for call in asked.call_args_list], ["/"])
 
 
 if __name__ == "__main__":

@@ -18,7 +18,13 @@ _SECRET_NAME = re.compile(
     r"password|passwd|passphrase|passcode|secret(?!ar)|credential|token(?!i[sz])"
     r"|(?:api|private|access|auth|signing|encryption|master|account)[ _.-]?key"
     r"|_pass$|_pwd$|^_auth$|^(?:proxy[_-])?authorization$|^(?:set[_-])?cookie$"
+    r"|^(?:db|user|smtp|mail|root|admin|my|pg|sql|redis|ftp|ssh|sudo)(?:pass|pwd|pw)$"
+    r"|passwor[dt]|kennwort|contraseña|비밀번호|패스워드|パスワード|密码|密碼|пароль"
 )
+# Short names with other meanings too: "pass: 12", PWD=/work, "salt: a pinch", SORT_KEY=name.
+_WEAK_NAME = re.compile(r"(?:^|_)(?:pass|pwd|pw|otp|salt)$")
+_KEY_NAME = re.compile(r"(?:^|_)key$")
+_PUBLIC_KEY = re.compile(r"public|cache|sort|primary|foreign|partition|group")
 # token_count, passwordFile, secret-name, token.py ... describe a secret, they do not hold it.
 _ABOUT_NAME = re.compile(
     r"[_.](?:files?|path|dir|counts?|limit|budget|usage|used|url|uri|endpoint|name|type|ttl"
@@ -29,9 +35,16 @@ _CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 
 
 def _name_kind(name):
-    """'secret', 'tokens' (plural: usually an LLM token count) or None."""
+    """'secret', 'tokens' (plural: usually an LLM token count), 'weak', 'key' or None."""
     snake = _CAMEL.sub("_", name).lower().replace("-", "_")
-    if not _SECRET_NAME.search(snake) or _ABOUT_NAME.search(snake):
+    if not _SECRET_NAME.search(snake):
+        if _WEAK_NAME.search(snake):
+            return "weak"
+        # Lower case `key: ...` is mostly an index, KEY= and --key hold keys.
+        if _KEY_NAME.search(snake) and not _PUBLIC_KEY.search(snake):
+            return "key" if name.isupper() or name.startswith("--") else None
+        return None
+    if _ABOUT_NAME.search(snake):
         return None
     if not _SECRET_NAME.search(snake.replace("tokens", "")):
         return "tokens"
@@ -40,9 +53,38 @@ def _name_kind(name):
 
 def _looks_like_key(value):
     """For names like `tokens`: tell "abc123xyz" from "500k" or "input"."""
-    return len(value) > 200 or bool(
-        re.match(r"(?=\D*\d)(?=[^A-Za-z]*[A-Za-z])\D.{7}", value, re.S)
-    )
+    return bool(re.match(r"(?=\D*\d)(?=[^A-Za-z]*[A-Za-z])\D.{7}", value, re.S))
+
+
+def _looks_like_password(value):
+    """Digits and letters mixed, or capitals inside. Not "12", "97ms", "v1.2", "Fix" or "JWT"."""
+    if len(value) < 4 or re.fullmatch(r"v?[\d.,:/]+[a-z%]{0,3}", value, re.I):
+        return False
+    return bool(re.search(r"\d", value) and re.search(r"[^\W\d_]", value)
+                or re.search(r"[a-z][A-Z]", value))
+
+
+def _looks_random(value):
+    """A long hex string, or small letters, capitals and digits mixed."""
+    if re.fullmatch(r"[0-9a-fA-F]{16,}", value):
+        return bool(re.search(r"\d", value) and re.search(r"[a-fA-F]", value))
+    return bool(re.fullmatch(r"[\w+/=-]{16,}", value) and value[0] != "/"
+                and all(re.search(c, value) for c in ("[a-z]", "[A-Z]", "[0-9]")))
+
+
+def _is_harmless(kind, value, sure):
+    """`sure`: written as an assignment, a flag or a quoted value, not like prose."""
+    if len(value) > 200:  # also keeps `KEY=KEY=KEY=...` linear: a masked value is not searched again
+        return False
+    if kind == "tokens":
+        return not _looks_like_key(value)
+    if kind == "key":
+        return not _looks_random(value)
+    if kind == "weak":
+        if value[0] in "/~." or value.isdigit() and len(value) < 6:
+            return True
+        return not sure and not _looks_like_password(value)
+    return False
 
 
 # --- name=value, name: value, "name":"value", --name value --------------------
@@ -51,7 +93,7 @@ _QUOTE = r"""\\{0,3}["'`]"""
 _HEAD = re.compile(
     rf"""(?<![\w.-])(?:
         (?P<key>(?:api|secret|private|access|auth)[ ]key(?![\w.-])|[\w.-]++)
-        (?:{_QUOTE})?\]?[ \t]*+
+        (?:\[\w{{0,40}}\])?(?:{_QUOTE})?\]?[ \t]*+
         (?: :[ \t]*(?:Optional\[)?str(?:ing)?\]?(?:[ ]?\|[ ]?\w{{1,20}})?[ \t]*=   # name: str = value
           | :=|=>|={{1,3}}|:(?!:)|%3D )
         [ \t]*+
@@ -103,6 +145,41 @@ def _find_value(text, pos):
     return _BARE.match(text, pos).span()
 
 
+# The value of `password:` on the following lines. Only where the name starts its line: in
+# `if token:` the next line is code.
+_BLOCK_START = re.compile(r"(?P<marker>[|>][+\-\d]{0,2})?[ \t]*+(?:\#[^\n]*+)?\n")
+_BLOCK_NAME = re.compile(r"""[ \t]*+(?:-[ \t]++)?["']?""")
+_BLOCK_LINE = re.compile(r"([ \t]*+)([^\n]*+)\n?")
+_MAPPING = re.compile(r"""["']?[\w.$-]{1,100}["']?[ \t]*+:(?:\s|$)""")
+
+
+def _find_block(text, head):
+    """(start, end) of an indented YAML value below its name, or None."""
+    if not head[0].rstrip(" \t").endswith(":"):
+        return None
+    opened = _BLOCK_START.match(text, head.end())
+    if not opened:
+        return None
+    before = text[text.rfind("\n", 0, head.start()) + 1 : head.start()]
+    if not _BLOCK_NAME.fullmatch(before):
+        return None
+    indent = len(before) - len(before.lstrip(" \t"))
+    start = end = None
+    pos = opened.end()
+    while pos < len(text):
+        line = _BLOCK_LINE.match(text, pos)
+        if line[2].strip():
+            if len(line[1]) <= indent:
+                break
+            if start is None:
+                if not opened["marker"] and _MAPPING.match(line[2]):
+                    return None  # names of their own, each is looked at
+                start = line.start(2)
+            end = line.end(2)
+        pos = line.end()
+    return start and (start, end)
+
+
 def _mask_named(text):
     out = []
     done = pos = 0
@@ -112,7 +189,8 @@ def _mask_named(text):
         if not kind:
             # A flag's "value" may itself be a name: `-e password=x`.
             continue
-        start, end = _find_value(text, pos)
+        block = _find_block(text, head) if kind == "secret" else None
+        start, end = block or _find_value(text, pos)
         if start == end:
             continue
         scheme = _SCHEME_DONE.match(text, start)
@@ -122,7 +200,8 @@ def _mask_named(text):
         value = text[start : min(end, start + 300)]
         if value.rstrip(".,:!?").lower() in _PLAIN_WORDS or _REFERENCE.fullmatch(value):
             continue
-        if kind == "tokens" and not _looks_like_key(value):
+        sure = head["flag"] or "=" in head[0] or text[start - 1] in "\"'`"
+        if _is_harmless(kind, value, sure):
             continue
         out += text[done:start], MASK
         done = pos = end
@@ -149,6 +228,10 @@ _COOKIE = re.compile(
     rf"""(\bcookie(?:{_QUOTE})?[ \t]*+:[ \t]*+(?:{_QUOTE})?)[\w.-]++=[^\n"'`\\]++""", re.I
 )
 _URL_LOGIN = re.compile(r"""(://[^\s/:@"'`]{0,200}:)([^\s/"'`]{1,500})(?=@)""")
+# Outside of http a password may hold a slash; "host:8080/path@x" is no login.
+_URL_LOGIN_SLASH = re.compile(
+    r"""((?<!http)(?<!https)://[^\s/:@"'`]{0,200}:)(?!\d{1,5}/)([^\s"'`]{1,500})(?=@)"""
+)
 _URL_TOKEN = re.compile(r"""(://)[^\s/:@"'`]{20,500}(?=@)""")
 _CURL_USER = re.compile(r"""(?<!\S)((?:-u|--user)[ =]["']?[^\s:"']{1,100}:)(?!\d+\b)[^\s"']++""")
 _QUERY = re.compile(
@@ -201,6 +284,123 @@ def _mask_auth_header(match):
     return match[1] + (match[2] or match[4]) + MASK
 
 
+# --- commands whose flags take a password -------------------------------------------
+
+# One shell word, or what is left of it.
+_WORD = r"""(?:"(?:[^"\\\n]|\\.){0,300}+"|'[^'\n]{0,300}+'|[^\s"'|;&<>]++)"""
+_COMMAND = re.compile(
+    r"""\b(?:(?P<sshpass>sshpass)
+          |(?P<mysql>(?:mysql|mariadb)(?:-?(?:dump|admin|import|show|check|slap|sh))?)
+          |(?P<login>(?:docker|podman|nerdctl|buildah|skopeo|oras|helm[ ]registry|az)[ ]login)
+          |(?P<mongo>mongo(?:sh|dump|restore|export|import|stat|top)?)
+          |(?P<redis>redis-cli) | (?P<smb>smbclient) | (?P<keygen>ssh-keygen) | (?P<curl>curl)
+        )(?=[ \t])
+        (?P<rest>(?:[^\n;|&"'\\]|\\[^\n]|\\\n|"(?:[^"\\]|\\.){0,300}+"|'[^']{0,300}+'|["'\\])++)""",
+    re.X | re.S,
+)
+
+
+def _quoted_or_bare(flag, first):
+    """Patterns for: flag "first rest", flag 'first rest' and flag first+rest."""
+    return [re.compile(rf"(?<!\S)({flag}[ \t=]*+{q}{first.format(no=no)})([^{no}]++)")
+            for q, no in (('"', r'"\n'), ("'", r"'\n"), ("", r"\s\"'"))]
+
+
+_COMMAND_FLAGS = {
+    "sshpass": [re.compile(rf"(?<!\S)(-p[ \t]*+)({_WORD})")],
+    "mysql": [re.compile(rf"(?<!\S)(-p)(?!\d+:\d)({_WORD})")],  # not `docker run --name mysql -p80:80`
+    "login": [re.compile(rf"(?<!\S)(-p[ \t]*+)({_WORD})")],
+    "mongo": [re.compile(rf"(?<!\S)(-p[ \t]*+)({_WORD})")],
+    "redis": [re.compile(rf"(?<!\S)(-a[ \t]*+)({_WORD})")],
+    "smb": [re.compile(r"""(?<!\S)((?:-U|--user)[ \t=]*+["']?[^\s"'%]{1,100}%)([^\s"']++)""")],
+    "keygen": [re.compile(rf"(?<!\S)(-[NP][ \t]*+)({_WORD})")],
+    "curl": [
+        *_quoted_or_bare("(?:-[a-zA-Z]{0,8}[uU]|--(?:proxy-)?user)", "[^:{no}]{{0,100}}+:"),
+        *_quoted_or_bare("(?:-[a-zA-Z]{0,8}b|--cookie)", r"[\w.-]{{1,100}}+="),
+    ],
+}
+_HTPASSWD = re.compile(
+    rf"""(\bhtpasswd(?=[^\n;|]{{0,60}}[ ]-[a-zA-Z]{{0,8}}b)(?:[ \t]++{_WORD}){{2,8}}[ \t]++)({_WORD})"""
+)
+# echo VALUE | sudo -S
+_PIPED = re.compile(
+    r"""(\b(?:echo|printf)[ \t]++(?:-\w++[ \t]++)?)([^\s|][^\n|]{0,300}+)
+        (?=\|[ \t]*+(?:sudo\b[^\n|;]{0,60}[ ]-[a-zA-Z]{0,8}S\b
+                     |[^\n|;]{0,100}(?:--password-stdin|--stdin|chpasswd)\b))""",
+    re.X,
+)
+
+
+def _mask_value(match):
+    """Keep the first group, mask the second, but not `""` or a variable."""
+    value = match[2]
+    bare = value.strip(" \t\"'")
+    if not bare or _REFERENCE.fullmatch(bare):
+        return match[0]
+    quote = value[0] if value[0] in "\"'" and value.rstrip()[-1] == value[0] else ""
+    return match[1] + quote + MASK + quote + " " * (len(value) - len(value.rstrip()))
+
+
+def _mask_command(match):
+    rest = match["rest"]
+    kind = next(k for k in _COMMAND_FLAGS if match[k])
+    for pattern in _COMMAND_FLAGS[kind]:
+        rest = pattern.sub(_mask_value, rest)
+    return match[0][: match.start("rest") - match.start()] + rest
+
+
+# --- a name and its value without = or : between them -------------------------------
+
+_NAME = r"[\w.-]{1,100}+"
+_LOOSE = [re.compile(pattern, re.X | flags) for pattern, flags in (
+    # set -gx NAME value, setenv NAME value, aws configure set name value
+    (rf"""\b(?:set(?:[ \t]++-{{1,2}}[\w-]{{1,20}}+){{1,4}}|setenv|setx|(?:configure|config)[ ]set)
+          [ \t]++(?P<name>{_NAME})[ \t]++(?=[^\s(=])""", 0),
+    # <password>value</password>
+    (rf"""<(?P<name>{_NAME})(?:[ ][^<>\n]{{0,200}}+)?>(?=[^<>]{{1,500}}+</)""", 0),
+    # {"name": "DB_PASSWORD", "value": "..."}, also as YAML and XML
+    (rf"""\b(?:name|key)(?:{_QUOTE})?\s{{0,9}}+[:=]\s{{0,9}}+(?:{_QUOTE})?(?P<name>{_NAME})(?:{_QUOTE})?
+          [\s,]{{1,40}}+(?:{_QUOTE})?value(?:{_QUOTE})?\s{{0,9}}+[:=][ \t]{{0,9}}+""", re.I),
+    # .netrc
+    (r"""(?:\bmachine\s{1,9}+\S{1,200}+|\bdefault)\s{1,9}+login\s{1,9}+\S{1,200}+\s{1,9}+password\s{1,9}+""", 0),
+    # SQL
+    (r"""\b(?:password|identified\s{1,9}+(?:with\s{1,9}+\S{1,60}+\s{1,9}+)?(?:by|as))[\s(]{1,9}+(?=')""", re.I),
+    # auth=("user", "value")
+    (rf"""(?:\bauth[ ]?=[ ]?|BasicAuth)\([ ]?{_QUOTE}[^"'`\n\\]{{0,100}}+{_QUOTE}[ ]?,[ ]?(?=\\{{0,3}}["'])""", 0),
+)]
+_PROSE = re.compile(
+    rf"""\b(?:(?:password|passwd|passphrase|passcode|pwd|pw|secret|token|api[ _-]?key)[ ](?:is|was)(?:[ ]now)?
+          |비밀번호[는은가]?|passwort[ ](?:ist|lautet))[ ]{{1,3}}+(?=(?P<quote>["'`])?)""",
+    re.I | re.X,
+)
+
+
+def _mask_loose(text):
+    for pattern in (*_LOOSE, _PROSE):
+        out, done = [], 0
+        for head in pattern.finditer(text):
+            if head.start() < done:
+                continue
+            name = head.groupdict().get("name")
+            if name and _name_kind(name) != "secret":
+                continue
+            if name and head[0][0] == "<":
+                start, end = head.end(), text.index("<", head.end())
+            else:
+                start, end = _find_value(text, head.end())
+            value = text[start : min(end, start + 300)]
+            word = value.rstrip(".,:!?")
+            if (not value.strip() or word.lower() in _PLAIN_WORDS or _REFERENCE.fullmatch(value)
+                    or pattern is _PROSE and not head["quote"] and not _looks_like_password(word)):
+                continue
+            if pattern is _PROSE and end - start < 300:
+                end = start + len(word)
+            out += text[done:start], MASK
+            done = end
+        text = "".join(out) + text[done:]
+    return text
+
+
 # --- long random strings --------------------------------------------------------
 
 _RUN = re.compile(r"[A-Za-z0-9+/_-]{24,}+={0,2}")
@@ -221,7 +421,10 @@ def _is_random(run):
     classes = sum(bool(re.search(c, joined)) for c in ("[a-z]", "[A-Z]", "[0-9]"))
     if max(map(len, pieces)) < (12 if classes == 3 else 20):
         return False
-    if sum(1 for _ in _SWITCH.finditer(joined)) / len(joined) < 0.28:
+    # Several digits mixed in are rare in names, so less switching is enough then.
+    digits = sum(c.isdigit() for c in joined)
+    least = 0.2 if classes == 3 and digits >= 4 else 0.28
+    if sum(1 for _ in _SWITCH.finditer(joined)) / len(joined) < least:
         return False
     counts = Counter(joined).values()
     entropy = -sum(n / len(joined) * math.log2(n / len(joined)) for n in counts)
@@ -251,9 +454,14 @@ def mask(text):
     text = _BEARER.sub(_mask_bearer, text)
     text = _BASIC.sub(_mask_basic, text)
     text = _COOKIE.sub(rf"\1{MASK}", text)
+    text = _URL_LOGIN_SLASH.sub(_mask_login, text)
     text = _URL_LOGIN.sub(_mask_login, text)
     text = _URL_TOKEN.sub(rf"\1{MASK}", text)
+    text = _COMMAND.sub(_mask_command, text)
+    text = _HTPASSWD.sub(_mask_value, text)
+    text = _PIPED.sub(_mask_value, text)
     text = _CURL_USER.sub(rf"\1{MASK}", text)
+    text = _mask_loose(text)
     # Names go before key shapes, so a value that only starts like a known key is masked whole.
     text = _mask_named(text)
     text = _QUERY.sub(rf"\1{MASK}", text)
@@ -264,39 +472,3 @@ def mask(text):
 
 def _mask_login(match):
     return match[0] if _REFERENCE.fullmatch(match[2]) else match[1] + MASK
-
-
-def mask_deep(obj):
-    """Mask all strings in nested dicts and lists, and whole values under secret names."""
-    if isinstance(obj, str):
-        return mask(obj)
-    if isinstance(obj, dict):
-        return {
-            mask(k) if isinstance(k, str) else k: _mask_entry(k, v) for k, v in obj.items()
-        }
-    if isinstance(obj, (list, tuple)):
-        items = [mask_deep(item) for item in obj]
-        # Argument lists: ["--password", "x"].
-        for i, item in enumerate(obj[:-1]):
-            if (
-                isinstance(item, str)
-                and re.fullmatch(r"--?[A-Za-z][\w.-]*", item)
-                and _name_kind(item) == "secret"
-                and isinstance(obj[i + 1], str)
-                and not obj[i + 1].startswith("-")
-            ):
-                items[i + 1] = MASK
-        return tuple(items) if isinstance(obj, tuple) else items
-    return obj
-
-
-def _mask_entry(key, value):
-    kind = _name_kind(key) if isinstance(key, str) else None
-    if kind == "secret" and value not in (None, "", [], {}) and not isinstance(value, bool):
-        return MASK
-    if kind == "tokens":
-        if isinstance(value, str) and _looks_like_key(value):
-            return MASK
-        if isinstance(value, (list, tuple)):
-            return [_mask_entry(key, item) for item in value]
-    return mask_deep(value)
