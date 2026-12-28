@@ -1,6 +1,6 @@
 A local, read-only dashboard for Claude Code sessions.
 
-# Arrakeen
+# <img src="docs/logo.svg" height="26" alt=""> Arrakeen
 
 Arrakeen is unofficial and not affiliated with Anthropic. The name is a nod to the capital in Dune.
 
@@ -11,7 +11,8 @@ Arrakeen is unofficial and not affiliated with Anthropic. The name is a nod to t
 - **Sessions**: running ones, and those that ended but were active in the last 24 hours. Each has a status,
   folder, model, running tool, context tokens, output tokens of the last 60 minutes, last prompt and reply,
   pull requests, CPU and memory.
-- **Graph**: sessions, their subagents, and the messages between sessions.
+- **Graph**: sessions, their subagents, and the messages between sessions. It floats; drag a session and
+  its partners follow. Hold Shift while letting go to pin it.
 - **Activity**: turns, work of subagents, and tool calls of 30 seconds or longer, over the last 24 hours.
 - **Messages** between sessions in the last 24 hours.
 - **Notices** that sessions leave for you, to mark as done or snooze.
@@ -67,6 +68,14 @@ empty, without seeing the token. Install it from this folder, and run this again
 | `n` | Open or close the notices |
 | `Space` | Pause or resume motion |
 | `?` | Help, which also covers the mouse, the timeline keys and resizing panels |
+
+## Theme
+
+The colors are [Catppuccin](https://catppuccin.com). **Settings** offers Latte, Frappé, Macchiato and Mocha. The default,
+Auto, follows your system: Latte when it is light, Mocha when it is dark.
+
+The fonts are Funnel Display, Funnel Sans and Geist Mono, with Pretendard for Korean. They are in `fonts`, under the SIL
+Open Font License, and Arrakeen serves them itself. Korean in code uses Sarasa Term K if it is installed.
 
 ## Notices
 

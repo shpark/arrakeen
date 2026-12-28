@@ -19,6 +19,7 @@ from typing import NamedTuple
 from arrakeen_app import notices
 
 INDEX = Path(__file__).resolve().parent.parent / "index.html"
+FONTS = ("funnel-display", "funnel-sans", "geist-mono", "pretendard")  # the only other files that are served
 MAX_REQUEST_BODY = 16 * 1024
 
 COMMON_HEADERS = {
@@ -30,7 +31,7 @@ COMMON_HEADERS = {
     "Connection": "close",
 }
 CSP = ("default-src 'none'; script-src 'nonce-{0}'; style-src 'nonce-{0}'; connect-src 'self'; "
-       "img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+       "img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
 def log(text):
@@ -321,6 +322,10 @@ class Handler(BaseHTTPRequestHandler):
         self.answer(200, "text/html; charset=utf-8", page.encode(),
                     {"Content-Security-Policy": CSP.format(nonce)})
 
+    def get_font(self):
+        name = self.path.partition("?")[0].lstrip("/")  # one of the exact paths in ROUTES
+        self.answer(200, "font/woff2", (INDEX.parent / name).read_bytes())
+
     def get_snapshot(self):
         state = self.server.hub.fresh()
         if state is None or state.problem:
@@ -423,5 +428,6 @@ ROUTES = {
     "/api/events": {"GET": Handler.get_events},
     "/api/notices": {"GET": Handler.get_notices},
     "/api/notices/action": {"POST": Handler.post_notice_action},
+    **{f"/fonts/{name}.woff2": {"GET": Handler.get_font} for name in FONTS},
 }
 NOTICE_ERRORS = {"refused": 400, "unknown": 404, "conflict": 409, "unavailable": 503}

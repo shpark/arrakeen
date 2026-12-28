@@ -4,80 +4,94 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Arrakeen</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 4 64 64'%3E%3Cstyle%3E.a{fill:%234c4f69}.b{fill:%23fe640b}.c{fill:%23acb0be}@media(prefers-color-scheme:dark){.a{fill:%236c7086}.b{fill:%23fab387}.c{fill:%23cdd6f4}}%3C/style%3E%3Cpath class='a' d='M0 64V42C11 37 17 13 30 8C42 13 50 29 64 33V64Z'/%3E%3Cpath class='b' d='M30 8C42 13 50 29 64 33V43C50 41 36 29 30 8Z'/%3E%3Cpath class='c' d='M0 64V42C11 37 17 13 30 8C24 25 45 33 32 47C25 54 21 58 21 64Z'/%3E%3C/svg%3E">
 <style nonce="__NONCE__">
+  /* titles, contents, code, and Korean, which loads only when it is needed; SIL Open Font License, see the folder fonts */
+  @font-face { font-family: "Funnel Display"; src: url("fonts/funnel-display.woff2") format("woff2"); font-weight: 300 800; font-display: swap; }
+  @font-face { font-family: "Funnel Sans"; src: url("fonts/funnel-sans.woff2") format("woff2"); font-weight: 300 800; font-display: swap; }
+  @font-face { font-family: Pretendard; src: url("fonts/pretendard.woff2") format("woff2"); font-weight: 45 920; font-display: swap;
+    unicode-range: U+1100-11FF, U+3000-303F, U+3130-318F, U+A960-A97F, U+AC00-D7FF, U+FF00-FFEF; }
+  @font-face { font-family: "Geist Mono"; src: url("fonts/geist-mono.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  /* Catppuccin (MIT), https://catppuccin.com: the script sets data-theme. Panels differ in tone, without boxes.
+     base: canvas; bar: top bar; accent: focus, selection, links; busy: working sessions only.
+     good, warn, alert, note: highlights; a shape or a word always says the same. */
+  :root[data-theme="latte"] { color-scheme: light;
+    --base: #eff1f5; --mantle: #e6e9ef; --crust: #dce0e8; --bar: #dce0e8; --line: #bcc0cc; --handle: #7c7f93; --ink: #4c4f69; --soft: #5c5f77; --accent: #1e66f5; --busy: #fe640b; --busy-text: #4c4f69; --good: #40a02b; --warn: #df8e1d; --alert: #d20f39; --note: #8839ef; --logo-lit: #acb0be; --logo-shadow: #4c4f69; }
+  :root[data-theme="frappe"] { color-scheme: dark;
+    --base: #303446; --mantle: #292c3c; --crust: #232634; --bar: #414559; --line: #51576d; --handle: #838ba7; --ink: #c6d0f5; --soft: #b5bfe2; --accent: #8caaee; --busy: #ef9f76; --busy-text: #ef9f76; --good: #a6d189; --warn: #e5c890; --alert: #e78284; --note: #ca9ee6; --logo-lit: #c6d0f5; --logo-shadow: #737994; }
+  :root[data-theme="macchiato"] { color-scheme: dark;
+    --base: #24273a; --mantle: #1e2030; --crust: #181926; --bar: #363a4f; --line: #494d64; --handle: #8087a2; --ink: #cad3f5; --soft: #b8c0e0; --accent: #8aadf4; --busy: #f5a97f; --busy-text: #f5a97f; --good: #a6da95; --warn: #eed49f; --alert: #ed8796; --note: #c6a0f6; --logo-lit: #cad3f5; --logo-shadow: #6e738d; }
+  :root[data-theme="mocha"] { color-scheme: dark;
+    --base: #1e1e2e; --mantle: #181825; --crust: #11111b; --bar: #313244; --line: #45475a; --handle: #7f849c; --ink: #cdd6f4; --soft: #bac2de; --accent: #89b4fa; --busy: #fab387; --busy-text: #fab387; --good: #a6e3a1; --warn: #f9e2af; --alert: #f38ba8; --note: #cba6f7; --logo-lit: #cdd6f4; --logo-shadow: #6c7086; }
   :root {
-    color-scheme: light;
-    /* Panels are terraces of sand: a change of tone separates them, not boxes. */
-    --sand-1: #faf4e7;  /* canvas, the lightest */
-    --sand-2: #f2e8d3;
-    --sand-3: #e9dcc0;
-    --sand-4: #dfcfad;  /* top bar */
-    --line: #cbb98f;
-    --handle: #8a7549;
-    --ink: #2e2618;
-    --soft: #5b4d35;
-    --shade: #264b63;   /* focus, selection, links: a cool shadow */
-    --spice: #c4560a;   /* working sessions only */
-    --spice-text: #8f3d00;
-    font: 14px/1.45 Seravek, Candara, Ubuntu, "Noto Sans", system-ui, sans-serif;
+    font: 12px/1.4 "Funnel Sans", Pretendard, "Noto Sans", system-ui, sans-serif;
     font-variant-numeric: tabular-nums;
     color: var(--ink);
-    background: var(--sand-1);
+    background: var(--base);
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
   h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
   ul { list-style: none; }
-  h2 { font-size: 14px; font-weight: 650; }
-  h3 { font-size: 13px; font-weight: 650; }
-  a { color: var(--shade); }
+  h1, h2, h3 { font-family: "Funnel Display", Pretendard, "Noto Sans", system-ui, sans-serif; }
+  h2 { font-size: 12.5px; font-weight: 650; }
+  h3 { font-size: 12px; font-weight: 650; }
+  a { color: var(--accent); }
   button, input { font: inherit; color: inherit; }
   button { cursor: pointer; }
-  :focus-visible { outline: 2px solid var(--shade); outline-offset: 2px; }
-  code { font: 12px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  code { font: 11px/1.45 "Geist Mono", "Sarasa Term K", ui-monospace, "Liberation Mono", monospace; }
   .soft { color: var(--soft); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .button { border: 1px solid var(--soft); background: transparent; border-radius: 5px; padding: 2px 10px; white-space: nowrap; }
-  .button:hover { background: var(--sand-1); }
-  .link { border: 0; background: none; padding: 0; color: var(--shade); font-weight: 600; text-align: start;
+  .button { border: 1px solid var(--soft); background: transparent; border-radius: 5px; padding: 2px 8px; white-space: nowrap; }
+  .button:hover { background: var(--base); }
+  .link { border: 0; background: none; padding: 0; color: var(--accent); font-weight: 600; text-align: start;
     text-decoration: underline; text-decoration-color: transparent; overflow-wrap: anywhere; }
   .link:disabled { color: var(--soft); text-decoration: none; cursor: auto; }
   .link:hover:enabled { text-decoration-color: currentColor; }
 
   /* status marks: every status has its own shape, and a word beside it */
-  .mark { width: 16px; height: 16px; flex: none; overflow: hidden; fill: none; stroke: currentColor;
+  .mark { width: 14px; height: 14px; flex: none; overflow: hidden; fill: none; stroke: currentColor;
     stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .mark .solid { fill: currentColor; }
-  .mark .cut { stroke: var(--sand-1); }
-  .is-working .mark { color: var(--spice); }
-  .is-working .word { color: var(--spice-text); font-weight: 600; }
-  .is-waiting .word { font-weight: 700; }
+  .mark .cut { stroke: var(--base); }
+  .is-working .mark { color: var(--busy); }
+  .is-working .word { color: var(--busy-text); font-weight: 600; }
+  .is-waiting .word { font-weight: 700; color: var(--alert); }
+  .is-waiting .mark, .mark[data-status="stopped"] { color: var(--alert); }
+  .mark[data-status="done"] { color: var(--good); }
+  .mark[data-status="running"] { color: var(--busy); }
   @keyframes drift { to { transform: translateX(8px); } }
   .motion:not(.stale) .is-working .wave { animation: drift 2.6s linear infinite; }
 
   /* top bar */
-  #top { background: var(--sand-4); display: flex; align-items: center; gap: 24px; padding: 8px 14px 8px 18px; min-height: 52px; }
-  #top h1 { font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
-  #machine { display: flex; flex-wrap: wrap; gap: 20px 22px; flex: 1; min-width: 0; height: 26px; overflow: hidden; }  /* what does not fit is left out whole; settings list all */
+  #top { background: var(--bar); display: flex; align-items: center; gap: 18px; padding: 5px 12px 5px 14px; min-height: 38px; border-bottom: 1px solid var(--line); }
+  #top h1 { font-size: 15px; font-weight: 700; letter-spacing: -.01em; display: flex; align-items: center; gap: 7px; }
+  #logo { width: 23px; height: 20px; }
+  #logo .lit { fill: var(--logo-lit); } #logo .glow { fill: var(--busy); } #logo .shadow { fill: var(--logo-shadow); }
+  #machine { display: flex; flex-wrap: wrap; gap: 20px 18px; flex: 1; min-width: 0; height: 22px; overflow: hidden; }  /* what does not fit is left out whole; settings list all */
   .gauge { white-space: nowrap; }
   .gauge dt { display: inline; color: var(--soft); }
   .gauge dd { display: inline; margin-left: 5px; font-weight: 600; }
   .gauge .extra { font-weight: 400; color: var(--soft); }
   .track { display: block; height: 3px; margin-top: 2px; background: var(--line); border-radius: 2px; }
   .fill { display: block; height: 100%; width: 0; background: var(--soft); border-radius: 2px; }
+  .fill[data-level="good"] { background: var(--good); }
+  .fill[data-level="warn"] { background: var(--warn); }
+  .fill[data-level="alert"] { background: var(--alert); }
   #actions { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
   #notify-slot:empty { display: none; }
   #chip { display: flex; align-items: center; gap: 6px; margin-right: 8px; }
   #chip::before { content: ""; width: 9px; height: 9px; border: 2px solid var(--ink); border-radius: 50%; }
-  #chip[data-level="ok"]::before { background: var(--ink); }
-  #chip[data-level="bad"]::before { border-radius: 0; height: 0; border-width: 0 0 2px; }
-  #chip[data-level="demo"]::before { border-radius: 0; }
-  #banner { background: var(--ink); color: var(--sand-1); padding: 8px 18px; display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; min-height: 44px; }
-  #banner .button { border-color: var(--sand-3); }
+  #chip[data-level="ok"]::before { background: var(--good); border-color: var(--good); }
+  #chip[data-level="busy"]::before { border-color: var(--warn); }
+  #chip[data-level="bad"]::before { border-radius: 0; height: 0; border-width: 0 0 3px; border-color: var(--alert); }
+  #chip[data-level="demo"]::before { border-radius: 0; border-color: var(--note); }
+  #banner { background: var(--ink); color: var(--base); padding: 5px 14px; display: flex; gap: 4px 12px; align-items: center; flex-wrap: wrap; min-height: 34px; }
+  #banner .button { border-color: var(--crust); }
   #banner .button:hover { color: var(--ink); }
-  #banner :focus-visible { outline-color: var(--sand-1); }
+  #banner :focus-visible { outline-color: var(--base); }
   .stale #work, .stale #machine { filter: grayscale(1); }
 
   /* panels */
@@ -85,150 +99,158 @@
   #upper { display: grid; min-height: 0; grid-template-columns: var(--list, 300px) 7px minmax(0, 1fr) 7px var(--details, 360px); }
   #lower { display: grid; min-height: 0; grid-template-columns: var(--timeline, 700px) 7px minmax(0, 1fr); }
   .panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-  .panel > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 16px 7px; min-height: 42px; }
+  .panel > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 12px 4px; min-height: 30px; }
   .scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--line) transparent; scrollbar-width: thin; }
   #list-scroll { overflow-anchor: none; }  /* renderList keeps the place itself */
-  #sessions, .edge-list { background: var(--sand-3); }
-  #graph { background: var(--sand-1); }
-  #details, .edge-details { background: var(--sand-2); }
-  #timeline, .edge-bottom { background: var(--sand-2); }
-  #messages, .edge-timeline { background: var(--sand-3); }
+  #sessions, .edge-list { background: var(--crust); }
+  #graph { background: var(--base); }
+  #details, .edge-details { background: var(--mantle); }
+  #timeline, .edge-bottom { background: var(--mantle); }
+  #messages, .edge-timeline { background: var(--crust); }
   .edge-bottom { border-top: 1px solid var(--line); }
   .edge { position: relative; touch-action: none; user-select: none; cursor: col-resize; }
   .edge-bottom { cursor: row-resize; }
   .edge::after { content: ""; position: absolute; inset: 0; margin: auto; width: 3px; height: 28px; border-radius: 2px; background: var(--handle); }
   .edge-bottom::after { width: 28px; height: 3px; }
-  .edge:hover::after, .edge:focus-visible::after, .edge.dragging::after { background: var(--shade); }
+  .edge:hover::after, .edge:focus-visible::after, .edge.dragging::after { background: var(--accent); }
   .edge:focus-visible { outline-offset: -2px; }
 
   /* session list */
-  #tools { padding: 12px 8px 8px 14px; display: grid; gap: 8px; }
-  #search { width: 100%; background: var(--sand-1); border: 1px solid var(--soft); border-radius: 5px; padding: 5px 9px; }
+  #tools { padding: 8px 8px 5px 12px; display: grid; gap: 5px; }
+  #search { width: 100%; background: var(--base); border: 1px solid var(--soft); border-radius: 5px; padding: 3px 8px; }
   #search::placeholder { color: var(--soft); opacity: 1; }
   #filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 4px; }
-  .filter { display: grid; grid-template-columns: 16px 1fr; align-items: center; column-gap: 5px; text-align: start;
-    border: 1px solid transparent; background: var(--sand-2); border-radius: 5px; padding: 3px 5px; }
-  .filter span { grid-column: 1 / -1; font-size: 12px; overflow: hidden; }
+  .filter { display: grid; grid-template-columns: 14px 1fr; align-items: center; column-gap: 5px; text-align: start;
+    border: 1px solid transparent; background: var(--mantle); border-radius: 5px; padding: 2px 5px; }
+  .filter span { grid-column: 1 / -1; font-size: 11px; overflow: hidden; }
   .filter:hover { border-color: var(--line); }
-  .filter[aria-pressed="true"] { background: var(--sand-1); border-color: var(--ink); }
+  .filter[aria-pressed="true"] { background: var(--base); border-color: var(--ink); }
   .filter b { font-weight: 650; }
-  #count { font-size: 12px; color: var(--soft); }
+  #count { font-size: 11px; color: var(--soft); }
   #rows { padding-bottom: 12px; }
-  .row { display: grid; grid-template-columns: 16px minmax(0, 1fr) fit-content(45%); column-gap: 9px; align-items: start; padding: 6px 12px 6px 14px; cursor: pointer; border-block: 1px solid transparent; }
-  .row > .mark { margin-top: 2px; }
-  .row:hover { background: var(--sand-2); }
+  .row { display: grid; grid-template-columns: 14px minmax(0, 1fr) fit-content(45%); column-gap: 7px; align-items: start; padding: 3px 10px 3px 12px; cursor: pointer; border-block: 1px solid transparent; }
+  .row > .mark { margin-top: 1px; }
+  .row:hover { background: var(--mantle); }
   .row:focus-visible { outline-offset: -2px; }
   /* the chosen row has the tone of the canvas */
-  .row[aria-selected="true"] { background: var(--sand-1); border-color: var(--line); }
-  .row[aria-selected="true"] .name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: var(--shade); }
-  .one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .row[aria-selected="true"] { background: var(--base); border-color: var(--line); }
+  .row[aria-selected="true"] .name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: var(--accent); }
+  .one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }  /* slides while the pointer is on its row: see rollLines() */
+  .text.one-line, code.one-line, dd.one-line { white-space: nowrap; overflow-wrap: normal; }
+  .one-line.rolling { text-overflow: clip; }
   .name { font-weight: 650; unicode-bidi: isolate; text-align: left; }  /* also with dir=auto, which cuts long names at their end */
-  .row .side { font-size: 12px; color: var(--soft); text-align: end; line-height: 20px; }
-  .row .sub { font-size: 12.5px; }
+  .row .side { font-size: 11px; color: var(--soft); text-align: end; line-height: 16px; }
+  .row .sub { font-size: 11px; }
   .row .sub { grid-column: 2 / -1; }
-  .row .folder { grid-column: 2; line-height: 20px; }
-  .folder { font-size: 12px; color: var(--soft); white-space: nowrap; overflow: hidden; unicode-bidi: isolate; }
+  .row .folder { grid-column: 2; line-height: 16px; }
+  .folder { font-size: 11px; color: var(--soft); white-space: nowrap; overflow: hidden; unicode-bidi: isolate; }
   .empty { padding: 14px 16px; color: var(--soft); max-width: 46ch; display: grid; gap: 10px; justify-items: start; }
 
-  /* graph: quiet wind ripples behind the canvas */
+  /* graph: faint contour lines of dunes behind the canvas */
   #graph { position: relative; overflow: hidden; }
-  #ripples { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--sand-2); stroke-width: 1.5; opacity: .6; }
+  #ripples { position: absolute; inset: -6%; width: 112%; height: 112%; fill: none; stroke: var(--mantle); stroke-width: 1.2; stroke-linecap: round; opacity: .55; }
+  @keyframes wander { to { transform: translate(3.5%, -3%) scale(1.03); } }
+  .motion:not(.stale) #ripples { animation: wander 80s ease-in-out infinite alternate; }
   #graph header { position: relative; justify-content: flex-start; }
   #graph h2 { white-space: nowrap; }
-  #graph-note { flex: 1; font-size: 12.5px; }
+  #graph-note { flex: 1; font-size: 11px; }
   #graph-area { position: relative; flex: 1; min-height: 0; }
   #graph-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
   #graph-canvas.over { cursor: pointer; }
   #graph-canvas.moving { cursor: grabbing; }
 
   /* details */
-  #details .scroll { padding: 14px 16px 24px 12px; }
-  #detail-body { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
-  #d-name { font-size: 19px; line-height: 1.25; font-weight: 700; overflow-wrap: anywhere; unicode-bidi: isolate; }
+  #details .scroll { padding: 9px 12px 16px 10px; }
+  #detail-body { display: grid; gap: 11px; grid-template-columns: minmax(0, 1fr); }
+  #d-name { font-size: 14px; line-height: 1.25; font-weight: 700; overflow-wrap: anywhere; unicode-bidi: isolate; }
   .state-line { display: flex; gap: 7px; margin-top: 6px; }
-  .state-line .mark { margin-top: 2px; }
+  .state-line .mark { margin-top: 1px; }
   .state-line > div { min-width: 0; overflow-wrap: anywhere; }
-  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 9px 14px; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 5px 12px; }
   .facts .wide { grid-column: 1 / -1; }
-  .facts dt { font-size: 12px; color: var(--soft); }
+  .facts dt { font-size: 11px; color: var(--soft); }
   .facts dd { overflow-wrap: anywhere; }
-  .facts .folder { font-size: 13px; color: var(--ink); }
+  .facts .folder { font-size: 11.5px; color: var(--ink); }
   .text { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; max-width: 75ch; }
   .block h3 { margin-bottom: 4px; }
   .block h3 span { font-weight: 400; color: var(--soft); margin-left: 4px; }
-  .stack { display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); }
+  .stack { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
   .stack > li { overflow-wrap: anywhere; }
   .agent { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 8px; }
-  .agent .mark { margin-top: 2px; }
-  .meta { font-size: 12.5px; color: var(--soft); }
+  .agent .mark { margin-top: 1px; }
+  .meta { font-size: 11px; color: var(--soft); }
+  .person { display: flex; gap: 4px; white-space: nowrap; }
 
   /* timeline: one canvas over the axis and the lanes; the names beside it are elements */
   #timeline { container: timeline / size; }
-  #time-key { display: flex; flex-wrap: wrap; gap: 20px 14px; flex: 1; height: 20px; overflow: hidden; font-size: 12px; line-height: 20px; color: var(--soft); }
+  #time-key { display: flex; flex-wrap: wrap; gap: 20px 14px; flex: 1; height: 20px; overflow: hidden; font-size: 11px; line-height: 20px; color: var(--soft); }
   #time-key li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
   #time-key svg { width: 24px; height: 12px; fill: var(--handle); }
   #time-key .run { fill: var(--ink); }
-  #time-now { font-size: 13px; }
-  #time-now.away { background: var(--ink); border-color: var(--ink); color: var(--sand-1); }
-  #time-now[aria-pressed="true"] { background: var(--sand-1); }
+  #time-now { font-size: 11px; }
+  #time-now.away { background: var(--ink); border-color: var(--ink); color: var(--base); }
+  #time-now[aria-pressed="true"] { background: var(--base); }
   #time-area { position: relative; flex: 1; min-height: 0; overflow: hidden; }
   #time-area:focus-visible { outline-offset: -2px; }
-  #time-day { position: absolute; inset: 0 auto auto 16px; font-size: 11.5px; line-height: 20px; font-weight: 650; }
+  #time-day { position: absolute; inset: 0 auto auto 16px; font-size: 10.5px; line-height: 20px; font-weight: 650; }
   #time-scroll { position: absolute; inset: 24px 0 0; }
   #time-canvas { position: absolute; top: 0; left: var(--names, 150px); touch-action: none; cursor: grab; }
   #time-canvas.moving { cursor: grabbing; }
   .lane { height: var(--lane, 22px); display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 7px; align-items: center;
-    padding: 0 calc(100% - var(--names, 150px) + 10px) 0 16px; font-size: 12.5px; line-height: 1.3; cursor: pointer; user-select: none; }
-  .lane .mark { width: 14px; height: 14px; }
+    padding: 0 calc(100% - var(--names, 150px) + 10px) 0 16px; font-size: 11px; line-height: 1.3; cursor: pointer; user-select: none; }
+  .lane .mark { width: 12px; height: 12px; }
   .lane .name { font-weight: 600; }
   .lane.is-ended { color: var(--soft); }
   .lane.is-ended .name { font-weight: 400; }
-  .lane:hover, .lane.over { background: var(--sand-3); }
-  .lane.chosen { background: var(--sand-1); box-shadow: inset 0 1px var(--line), inset 0 -1px var(--line); }
-  .lane.chosen .name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; text-decoration-color: var(--shade); }
+  .lane:hover, .lane.over { background: var(--crust); }
+  .lane.chosen { background: var(--base); box-shadow: inset 0 1px var(--line), inset 0 -1px var(--line); }
+  .lane.chosen .name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; text-decoration-color: var(--accent); }
   #time-readout { position: fixed; top: 0; left: 0; z-index: 3; max-width: min(340px, calc(100vw - 8px)); padding: 5px 9px 6px; pointer-events: none;
-    font-size: 12.5px; background: var(--sand-1); border: 1px solid var(--soft); border-radius: 5px; }
+    font-size: 11px; background: var(--base); border: 1px solid var(--soft); border-radius: 5px; }
   @container timeline (max-height: 160px) { #timeline > header { min-height: 32px; padding-block: 4px; } }
   @container timeline (max-width: 460px) { #time-key .long { display: none; } }
   @container timeline (max-width: 330px) { #time-key { visibility: hidden; } #timeline > header { gap: 4px; } }
 
   /* messages */
-  #message-rows > li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 10px; padding: 5px 16px 7px; }
-  #message-rows time { color: var(--soft); font-size: 12.5px; line-height: 20px; }
+  #message-rows > li { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 0 8px; padding: 3px 12px 4px; }
+  #message-rows time { color: var(--soft); font-size: 11px; line-height: 17px; }
   .who { display: grid; grid-template-columns: fit-content(60%) auto minmax(0, 1fr); gap: 5px; }
   .who .link { justify-self: start; max-width: 100%; }
   .clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; }
   #message-rows .text { max-width: 100ch; }
+  .preview { display: flex; flex-wrap: wrap; column-gap: 8px; }
+  .preview .one-line { flex: 1 1 0; max-width: none; }
+  .preview .link { flex: none; }
 
   /* notices: over the right side of the page, which stays usable beside it */
   #open-notices { position: relative; }
-  .dot { display: inline-block; border: 4px solid var(--shade); border-radius: 50%; }  /* a border also shows in forced colours */
-  #open-notices .dot { position: absolute; top: -5px; right: -5px; border-width: 5px; outline: 2px solid var(--sand-4); }
-  #notice-panel { position: fixed; z-index: 2; top: var(--notice-top, 52px); right: 0; width: min(440px, 100vw); max-height: calc(100dvh - var(--notice-top, 52px));
-    background: var(--sand-1); border: solid var(--soft); border-width: 0 0 1px 1px; border-end-start-radius: 8px; box-shadow: -6px 6px 18px rgb(46 38 24 / .16); }
+  .dot { display: inline-block; border: 4px solid var(--accent); border-radius: 50%; }  /* a border also shows in forced colours */
+  #open-notices .dot { border-color: var(--alert); position: absolute; top: -5px; right: -5px; border-width: 5px; outline: 2px solid var(--bar); }
+  #notice-panel { position: fixed; z-index: 2; top: var(--notice-top, 38px); right: 0; width: min(440px, 100vw); max-height: calc(100dvh - var(--notice-top, 38px));
+    background: var(--base); border: solid var(--soft); border-width: 0 0 1px 1px; border-end-start-radius: 8px; box-shadow: -6px 6px 18px rgb(0 0 0 / .25); }
   #notice-panel > header { padding-bottom: 5px; }
-  #notice-news { margin-inline-start: auto; background: var(--ink); border-color: var(--ink); color: var(--sand-1); }
+  #notice-news { margin-inline-start: auto; background: var(--ink); border-color: var(--ink); color: var(--base); }
   #notice-news:hover { background: var(--soft); }
   #notice-views { display: flex; gap: 4px; padding: 0 16px 10px; }
-  #notice-views button { border: 1px solid transparent; background: var(--sand-2); border-radius: 5px; padding: 2px 9px; }
+  #notice-views button { border: 1px solid transparent; background: var(--mantle); border-radius: 5px; padding: 2px 9px; }
   #notice-views button:hover:not([aria-pressed="true"]) { border-color: var(--line); }
-  #notice-views [aria-pressed="true"] { background: var(--sand-3); border-color: var(--ink); }
+  #notice-views [aria-pressed="true"] { background: var(--crust); border-color: var(--ink); }
   #notice-scroll { padding: 2px 16px 14px; }
   #notice-scroll:focus-visible { outline-offset: -2px; }
   #notice-scroll section + section { margin-top: 14px; }
   #notice-scroll h3 { margin-bottom: 6px; }
   #notice-scroll h3 span { font-weight: 400; color: var(--soft); margin-left: 4px; }
   #notice-scroll .stack { gap: 6px; }
-  .notice { background: var(--sand-2); border-radius: 5px; padding: 9px 12px 10px; }
+  .notice { background: var(--mantle); border-radius: 5px; padding: 9px 12px 10px; }
   .notice:focus-visible { outline-offset: -2px; }
-  .notice h4 { margin: 0; font-size: 14px; font-weight: 650; unicode-bidi: plaintext; }
-  .notice-meta { display: flex; align-items: baseline; gap: 10px; margin-top: 2px; font-size: 12.5px; color: var(--soft); white-space: nowrap; }
+  .notice h4 { margin: 0; font-size: 12px; font-weight: 650; unicode-bidi: plaintext; }
+  .notice-meta { display: flex; align-items: baseline; gap: 10px; margin-top: 2px; font-size: 11px; color: var(--soft); white-space: nowrap; }
   .notice-meta > * { flex: none; }
   .notice-meta .one-line { flex: 0 1 auto; unicode-bidi: isolate; }
   .fresh { color: var(--ink); font-weight: 600; }
   .fresh .dot { margin-inline-end: 5px; vertical-align: 1px; }
   .rank { border: 1px solid var(--soft); border-radius: 4px; padding: 0 6px; font-weight: 600; line-height: 17px; }
-  .rank.is-high { background: var(--ink); border-color: var(--ink); color: var(--sand-1); }
+  .rank.is-high { background: var(--alert); border-color: var(--alert); color: var(--base); }
   .rank.is-low { border-style: dashed; font-weight: 400; }
   .notice .text { margin-top: 6px; }
   .notice .clamped { -webkit-line-clamp: 6; white-space: pre-wrap; }
@@ -236,7 +258,7 @@
   .notice .links a { display: block; }
   .notice .error { margin-top: 7px; font-weight: 600; }
   .notice-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 9px; min-height: 28px; }
-  .notice-acts [aria-expanded="true"] { background: var(--sand-1); }
+  .notice-acts [aria-expanded="true"] { background: var(--base); }
   .notice-acts .said { margin-inline-end: auto; }
   .notice.handled h4, .notice.handled .text { color: var(--soft); }  /* what is left to do stands out */
   .notice.handled .said { font-weight: 600; }
@@ -244,22 +266,23 @@
   .choices .button { display: grid; text-align: start; line-height: 1.35; padding-block: 3px; }
   .choices .button:last-child:nth-child(odd) { grid-column: 1 / -1; }  /* without "This evening" */
   #notice-panel .button { user-select: none; }
-  #notice-foot { padding: 8px 16px; background: var(--sand-3); font-size: 12.5px; overflow-wrap: anywhere; }
+  #notice-foot { padding: 8px 16px; background: var(--crust); font-size: 11px; overflow-wrap: anywhere; }
 
-  dialog { border: 1px solid var(--soft); border-radius: 8px; background: var(--sand-1); color: var(--ink); padding: 20px 24px; width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; scrollbar-color: var(--line) transparent; scrollbar-width: thin; }
-  dialog::backdrop { background: rgb(46 38 24 / .35); }
-  dialog h2 { font-size: 19px; margin-bottom: 12px; }
+  dialog { border: 1px solid var(--soft); border-radius: 8px; background: var(--base); color: var(--ink); padding: 20px 24px; width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; scrollbar-color: var(--line) transparent; scrollbar-width: thin; }
+  dialog::backdrop { background: rgb(0 0 0 / .4); }
+  dialog h2 { font-size: 15px; margin-bottom: 12px; }
   dialog h2:focus { outline: none; }  /* takes the focus only so that the dialog opens at its top */
   dialog h3 { margin: 16px 0 4px; }
   dialog form { margin-top: 18px; }
   dialog p + .keys { margin-top: 8px; }
   .keys { display: grid; grid-template-columns: auto 1fr; gap: 7px 16px; align-items: baseline; }
-  kbd { font: inherit; font-weight: 600; border: 1px solid var(--soft); border-bottom-width: 2px; border-radius: 4px; padding: 0 7px; background: var(--sand-2); }
+  kbd { font: inherit; font-weight: 600; border: 1px solid var(--soft); border-bottom-width: 2px; border-radius: 4px; padding: 0 7px; background: var(--mantle); }
   #settings { margin-right: 20px; }  /* beside the graph, to see what the forces do */
-  #settings::backdrop { background: rgb(46 38 24 / .12); }
+  #settings::backdrop { background: rgb(0 0 0 / .15); }
   .slider { display: grid; grid-template-columns: 1fr 64px; margin-bottom: 6px; }
   .slider output { text-align: end; }
-  .slider input { grid-column: 1 / -1; width: 100%; margin: 2px 0; accent-color: var(--shade); }
+  .slider input { grid-column: 1 / -1; width: 100%; margin: 2px 0; accent-color: var(--accent); }
+  #theme { font: inherit; color: inherit; background: var(--mantle); border: 1px solid var(--soft); border-radius: 5px; padding: 2px 6px; margin-inline-start: 6px; }
   .plain { display: grid; gap: 4px; overflow-wrap: anywhere; }
 
   @media (max-width: 1240px) {
@@ -289,7 +312,7 @@
 </head>
 <body>
 <header id="top">
-  <h1>Arrakeen</h1>
+  <h1><svg id="logo" viewBox="0 8 64 56" aria-hidden="true"><path class="shadow" d="M0 64V42C11 37 17 13 30 8C42 13 50 29 64 33V64Z"/><path class="glow" d="M30 8C42 13 50 29 64 33V43C50 41 36 29 30 8Z"/><path class="lit" d="M0 64V42C11 37 17 13 30 8C24 25 45 33 32 47C25 54 21 58 21 64Z"/></svg>Arrakeen</h1>
   <dl id="machine" aria-label="This machine"></dl>
   <div id="actions">
     <span id="chip"></span>
@@ -333,7 +356,7 @@
     </section>
     <div class="edge edge-list" role="separator" tabindex="0" data-size="list" aria-orientation="vertical" aria-controls="sessions" aria-label="Width of the session list"></div>
     <section class="panel" id="graph" aria-label="Session graph">
-      <svg id="ripples" aria-hidden="true" viewBox="0 0 900 600" preserveAspectRatio="xMidYMax slice"></svg>
+      <svg id="ripples" aria-hidden="true" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMax slice"></svg>
       <header><h2>Session graph</h2><span class="soft one-line" id="graph-note"></span>
         <button class="button" id="fit" type="button" title="Show all sessions">Fit</button>
         <button class="button" id="motion" type="button"></button></header>
@@ -346,7 +369,7 @@
         <p class="soft" id="detail-empty"></p>
         <div id="detail-body" hidden>
           <div>
-            <h2 id="d-name"></h2>
+            <h2 id="d-name" class="one-line"></h2>
             <div class="state-line" id="d-state"><div><span class="word"></span> <span id="d-reason"></span><br><span class="soft" id="d-since"></span></div></div>
           </div>
           <dl class="facts" id="d-facts"></dl>
@@ -396,7 +419,7 @@
   <h3>Panels</h3>
   <p>Drag a divider, or focus it with Tab and press the arrow keys. Hold Shift for larger steps. Double-click a divider to reset it.</p>
   <h3>Session graph</h3>
-  <p>Click a session to select it. Drag the background to move the view and turn the wheel to zoom. A session that you drag stays where you drop it; double-click it to let it go.</p>
+  <p>Click a session to select it. Drag the background to move the view and turn the wheel to zoom. Drag a session and its partners follow; let go and it floats back. Hold Shift while you let go to pin it there; double-click it to unpin it.</p>
   <h3>Activity timeline</h3>
   <p>Turn the wheel over the lanes to zoom. Drag, or hold Shift and turn the wheel, to move through time. The wheel over the names scrolls the lanes. These keys work while the timeline has the focus:</p>
   <dl class="keys" id="time-keys"></dl>
@@ -408,6 +431,13 @@
 </dialog>
 <dialog id="settings" aria-labelledby="settings-title">
   <h2 id="settings-title">Settings</h2>
+  <p><label>Theme <select id="theme">
+    <option value="auto">Auto (Latte or Mocha)</option>
+    <option value="latte">Latte</option>
+    <option value="frappe">Frappé</option>
+    <option value="macchiato">Macchiato</option>
+    <option value="mocha">Mocha</option>
+  </select></label></p>
   <p><label><input type="checkbox" id="pause-motion"> Pause motion</label></p>
   <p class="soft" id="reduced-note" hidden>Your system asks for reduced motion, so nothing moves.</p>
   <h3>Forces in the session graph</h3>
@@ -699,6 +729,7 @@ globalThis.ArrakeenCore = (() => {
     linkLength: {label: "Link length", min: 60, max: 300, step: 10, normal: 130, unit: " px"},
     linkStrength: {label: "Link strength", min: 0, max: 1, step: 0.05, normal: 0.3, unit: ""},
     center: {label: "Center pull", min: 0, max: 1, step: 0.05, normal: 0.3, unit: ""},
+    float: {label: "Floating", min: 0, max: 3, step: 0.5, normal: 1, unit: ""},
   };
   const DEFAULT_FORCES = Object.fromEntries(Object.entries(FORCES).map(([key, force]) => [key, force.normal]));
 
@@ -723,6 +754,11 @@ globalThis.ArrakeenCore = (() => {
   const ROOM_X = 120, ROOM_Y = 32;
   const FLAT = 1.5;         // panels are wide, so the pull to the center is stronger vertically
   const FADE_STEP = 1 / 20;
+  const BIRTH_STEP = 1 / 100, DEATH_STEP = 1 / 106;  // for sessions that form out of sand and blow away: 1.7 and 1.8 s
+  const MAX_SHOWS = 4;      // more changes than this at once are new data, not news
+  const TUG = 6;            // links of the node in the hand pull harder, so its partners follow
+  const SWAY = 5;           // px that a node floats around its place
+  const MAX_LAG = 26;       // px that a subagent can fall behind its session
   const AGENT_RADIUS = 6;
   const FIRST_RING = 33, RING = 14, FAN = 4 * Math.PI / 3;
 
@@ -813,7 +849,11 @@ globalThis.ArrakeenCore = (() => {
       const key = agentKey(a);
       take(key, {session: a.sessionId, agent: a.id, name: a.name, status: a.status, r: AGENT_RADIUS});
     }
-    for (const node of nodes.values()) if (!wanted.has(node.key)) node.leaving = true;
+    const gone = [...nodes.values()].filter(node => !wanted.has(node.key) && !node.leaving);
+    for (const node of gone) node.leaving = true;
+    const news = [...added, ...gone].filter(node => node.agent === null);
+    if (!first && news.length <= MAX_SHOWS) for (const node of news) node.show = true;
+    for (const node of gone) if (node.agent !== null) node.show = Boolean(nodes.get(node.session)?.leaving && nodes.get(node.session).show);
     const present = [...nodes.values()].filter(node => !node.leaving).sort(byKey);
     const fresh = new Set(added);
     graph.sessions = present.filter(node => node.agent === null);
@@ -895,8 +935,62 @@ globalThis.ArrakeenCore = (() => {
     for (const agent of graph.nodes.values()) {
       const parent = agent.agent !== null && graph.nodes.get(agent.session);
       if (!parent) continue;
-      agent.x = parent.x + agent.dx;
-      agent.y = parent.y + agent.dy;
+      if (agent.px !== undefined) {  // it trails: what its session moved is now the distance to catch up
+        agent.lagX -= parent.x - agent.px;
+        agent.lagY -= parent.y - agent.py;
+        const lag = Math.hypot(agent.lagX, agent.lagY);
+        if (lag > MAX_LAG) { agent.lagX *= MAX_LAG / lag; agent.lagY *= MAX_LAG / lag; }
+        agent.px = parent.x;
+        agent.py = parent.y;
+      }
+      agent.x = parent.x + agent.dx + (agent.lagX ?? 0);
+      agent.y = parent.y + agent.dy + (agent.lagY ?? 0);
+    }
+  }
+
+  /** One step of the subagents towards their places, as if on soft springs. */
+  function trailAgents(graph) {
+    for (const agent of graph.nodes.values()) {
+      const parent = agent.agent !== null && graph.nodes.get(agent.session);
+      if (!parent) continue;
+      if (agent.px === undefined) Object.assign(agent, {px: parent.x, py: parent.y, lagX: agent.lagX ?? 0, lagY: agent.lagY ?? 0, vx: 0, vy: 0});
+      agent.vx = (agent.vx - 0.1 * agent.lagX) * 0.8;
+      agent.vy = (agent.vy - 0.1 * agent.lagY) * 0.8;
+      agent.lagX += agent.vx;
+      agent.lagY += agent.vy;
+    }
+    moveAgents(graph);
+  }
+
+  /** Without motion the subagents are at their places at once. */
+  function restAgents(graph) {
+    for (const agent of graph.nodes.values()) {
+      if (agent.agent !== null) Object.assign(agent, {px: undefined, py: undefined, lagX: 0, lagY: 0, vx: 0, vy: 0});
+    }
+    moveAgents(graph);
+  }
+
+  const isTrailing = graph => graph.agents.some(agent => Math.abs(agent.lagX ?? 0) + Math.abs(agent.lagY ?? 0) > 1);
+
+  /**
+   * Every session floats slowly around its place, each in its own rhythm. `seconds` is the time in motion.
+   * The place itself does not change, so the layout never wanders off.
+   */
+  function floatGraph(graph, seconds, amount) {
+    for (const node of graph.sessions) {
+      if (isFixed(node)) {
+        node.sway = node.swayX = node.swayY = 0;
+        continue;
+      }
+      node.sway = Math.min(1, (node.sway ?? 0) + 0.01);  // starts gently
+      node.beat ??= [1, 2, 3, 4].map(i => hash(i + node.key));
+      const [a, b, c, d] = node.beat, turn = 2 * Math.PI, size = SWAY * amount * node.sway;
+      const x = size * (Math.sin(turn * (seconds / (9 + 5 * a) + b)) + 0.4 * Math.sin(turn * (seconds / (5 + 2 * c) + d))) / 1.4;
+      const y = size * (Math.sin(turn * (seconds / (8 + 5 * d) + a)) + 0.4 * Math.sin(turn * (seconds / (4 + 2 * b) + c))) / 1.4;
+      node.x += x - (node.swayX ?? 0);
+      node.y += y - (node.swayY ?? 0);
+      node.swayX = x;
+      node.swayY = y;
     }
   }
 
@@ -922,7 +1016,9 @@ globalThis.ArrakeenCore = (() => {
   /** Appearing and disappearing. `now` ends it at once, for when nothing may move. */
   function stepFades(graph, now = false) {
     for (const node of graph.nodes.values()) {
-      node.fade = now ? Number(!node.leaving) : clamp(node.fade + (node.leaving ? -FADE_STEP : FADE_STEP), 0, 1);
+      const step = !node.show ? FADE_STEP : node.leaving ? DEATH_STEP : BIRTH_STEP;
+      node.fade = now ? Number(!node.leaving) : clamp(node.fade + (node.leaving ? -step : step), 0, 1);
+      if (!node.leaving && node.fade === 1) node.show = false;
       if (node.leaving && node.fade <= 0) graph.nodes.delete(node.key);
     }
   }
@@ -970,7 +1066,8 @@ globalThis.ArrakeenCore = (() => {
     for (const link of graph.springs) {
       const a = nodes.get(link.from), b = nodes.get(link.to);
       const dx = b.x - a.x, dy = b.y - a.y, distance = Math.hypot(dx, dy) || 1;
-      const pull = 0.3 * forces.linkStrength * (distance - forces.linkLength) / distance / Math.min(a.degree, b.degree);
+      const pull = 0.3 * forces.linkStrength * (distance - forces.linkLength) / distance / Math.min(a.degree, b.degree)
+        * (a.held || b.held ? TUG : 1);
       push(a, b, -dx * pull, -dy * pull);
     }
     for (const node of sessions) {
@@ -985,7 +1082,8 @@ globalThis.ArrakeenCore = (() => {
         node.x += node.vx;
         node.y += node.vy;
       }
-      node.heat *= COOLING;
+      if (node.loose > 0 && Math.hypot(node.vx, node.vy) > 0.15) node.loose--;  // still on its way: stays warm
+      else node.heat *= COOLING;
       if (node.heat < COLD) node.heat = node.vx = node.vy = 0;
     }
     moveAgents(graph);
@@ -1004,28 +1102,36 @@ globalThis.ArrakeenCore = (() => {
     if (node.agent === null) {
       node.x = x;
       node.y = y;
-      warmAround(graph, node, 0.15, 150);
+      heatAll(graph, 0.12);
+      warmAround(graph, node, 0.4, 220);
     } else {
       const parent = graph.nodes.get(node.session);
+      node.lagX = node.lagY = node.vx = node.vy = 0;
       node.dx = x - parent.x;
       node.dy = y - parent.y;
     }
     moveAgents(graph);
   }
 
-  function dropNode(node) {
+  /** Let go of a node where it is, and leave it there. */
+  function pinNode(node) {
     node.held = false;
     node.pinned = true;
   }
 
-  function releaseNode(graph, node) {
-    if (!node.pinned) return;
-    node.pinned = false;
+  /** Let go of a node, or unpin it: it floats back to where the forces want it. */
+  function freeNode(graph, node) {
+    node.held = node.pinned = false;
     if (node.agent === null) {
       node.heat = 0.6;
-      warmAround(graph, node, 0.06, 170);
+      warmAround(graph, node, 0.3, 220);
+      for (const {from, to} of graph.springs) {
+        if (from === node.key || to === node.key) graph.nodes.get(from).loose = graph.nodes.get(to).loose = 400;
+      }
+      node.loose = 400;
     } else {
       const {dx, dy} = agentPlace(node.slot);
+      if (node.px !== undefined) { node.lagX += node.dx - dx; node.lagY += node.dy - dy; }
       Object.assign(node, {dx, dy});
       moveAgents(graph);
     }
@@ -1154,13 +1260,13 @@ globalThis.ArrakeenCore = (() => {
   /**
    * Labels that touch neither each other nor a node.
    * nodes: circles on the screen, {key, x, y, r, reach, name, word, rank, focus, extra, silent}. The lowest
-   *   rank chooses first; `focus` also tries places further away; `extra` ones only use what is left;
+   *   rank chooses first; `focus` moves nothing: it only shows a name that is hidden, also further away; `extra` ones only use what is left;
    *   `silent` ones are only obstacles.
    * memory: Map from the last call. A label keeps its place while that is free; a hidden or shortened
    *   one returns only when there is room to spare, so nothing flickers while nodes move.
    * Returns {labels: Map key -> {left, top, right, bottom, align, name, word}, hidden, occupancy}.
    */
-  function placeLabels(nodes, width, height, measure, memory = new Map(), remember = true) {
+  function placeLabels(nodes, width, height, measure, memory = new Map()) {
     const occupancy = createOccupancy(), labels = new Map(), hidden = [];
     for (const node of nodes) occupancy.addCircle(node.x, node.y, node.r + 1, node.key);
     const inside = node => node.x >= 0 && node.x <= width && node.y >= 0 && node.y <= height;
@@ -1208,21 +1314,17 @@ globalThis.ArrakeenCore = (() => {
 
     // First everyone gets a small place, or keeps the old one, so that long names cannot hide others.
     const order = nodes.filter(node => !node.silent && inside(node)).sort((a, b) => a.rank - b.rank || byKey(a, b));
-    const options = new Map(order.map(node => [node, choices(node)])), reserved = new Map();
-    const before = node => {  // undefined: not seen before, or then it was not in focus; null: hidden
+    const options = new Map(order.map(node => [node, choices({...node, focus: false})])), reserved = new Map();
+    const before = node => {  // undefined: not seen before; null: hidden, or shown only while in focus
       const old = memory.get(node.key);
-      return old && old.focus !== Boolean(node.focus) ? undefined : old;
+      return old?.focus ? null : old;
     };
     const reserve = (node, label) => {
       if (!label) return;
       reserved.set(node, label);
       occupancy.add(label);
     };
-    for (const node of order.filter(node => node.focus)) {
-      const {box, search, last} = options.get(node), same = before(node) && box(before(node));
-      reserve(node, fits(same, 0, node) ? same : search(0, last, 1));
-    }
-    const others = order.filter(node => !node.focus && !node.extra);
+    const others = order.filter(node => !node.extra);
     for (const rank of new Set(others.map(node => node.rank))) {  // so a waiting session comes before an ended one
       const group = others.filter(node => node.rank === rank);
       for (const node of group) {
@@ -1240,21 +1342,41 @@ globalThis.ArrakeenCore = (() => {
       const {box, search, last} = options.get(node), mine = reserved.get(node), old = before(node);
       if (mine) mine.gone = true;
       const same = old && box(old);
-      const label = node.focus ? mine && {...mine, gone: false} : fits(same, 0, node)
+      const label = fits(same, 0, node)
           ? search(0, old.form, 6) ?? (old.near ? search(old.form, old.form + 1, 6, 1) : null) ?? same  // longer, or closer
         : search(0, mine ? mine.form + 1 : node.extra ? last : 0, old === null ? 5 : 1) ?? (mine && {...mine, gone: false});
       if (label) {
         labels.set(node.key, label);
         occupancy.add(label);
-      } else {
+      } else if (!node.focus) {
         hidden.push(node.key);
       }
-      if (remember) memory.set(node.key, label ? {form: label.form, near: label.near, place: label.place, focus: Boolean(node.focus)} : null);
+      if (label || !node.focus || !memory.get(node.key)?.focus) {
+        memory.set(node.key, label ? {form: label.form, near: label.near, place: label.place} : null);
+      }
     }
-    if (remember) {
-      const present = new Set(order.map(node => node.key));
-      for (const key of memory.keys()) if (!present.has(key)) memory.delete(key);
+    // Last, the hidden names in focus: in the free space, so that the others stay where they are.
+    for (const node of order.filter(node => node.focus && !labels.has(node.key))) {
+      const {box, search, last} = choices(node), old = memory.get(node.key), same = old?.focus && box(old);
+      let label = fits(same, 0, node) ? same : search(0, last, 1);
+      if (!label) {  // no free space at all: it covers others
+        for (const other of labels.values()) other.gone = true;
+        label = search(0, last, 1);
+        for (const [key, other] of labels) {
+          other.gone = false;
+          if (!label || other.left >= label.right || other.right <= label.left || other.top >= label.bottom || other.bottom <= label.top) continue;
+          other.gone = true;
+          labels.delete(key);
+          hidden.push(key);
+        }
+      }
+      if (!label) { hidden.push(node.key); continue; }
+      labels.set(node.key, label);
+      occupancy.add(label);
+      memory.set(node.key, {form: label.form, near: label.near, place: label.place, focus: true});
     }
+    const present = new Set(order.map(node => node.key));
+    for (const key of memory.keys()) if (!present.has(key)) memory.delete(key);
     return {labels, hidden, occupancy};
   }
 
@@ -1263,26 +1385,40 @@ globalThis.ArrakeenCore = (() => {
    * focus: {selected, hovered: key of a node or null}
    */
   function graphScene(graph, view, width, height, measure, focus = {}, memory = undefined) {
+    const swayOf = node => {  // how far it is from where it rests; a subagent floats with its session and trails it
+      const {swayX = 0, swayY = 0} = graph.nodes.get(node.session) ?? node;
+      return {x: swayX + (node.lagX ?? 0), y: swayY + (node.lagY ?? 0)};
+    };
     const ranks = {waiting: 2, working: 3, idle: 4, ended: 5}, few = graph.sessions.length <= 12;
     const nodes = [...graph.nodes.values()].map(node => {
       const agent = node.agent !== null;
       const chosen = node.key === focus.selected, hovered = node.key === focus.hovered;
       const near = agent && (node.session === focus.selected || node.session === focus.hovered);
+      const quiet = agent && view.k < 1.5 && graph.agents.length > 12;  // named only while looked at
       return {
-        key: node.key, x: node.x * view.k + view.x, y: node.y * view.k + view.y, r: node.r * view.k,
+        key: node.key, r: node.r * view.k,
+        x: (node.x - swayOf(node).x) * view.k + view.x, y: (node.y - swayOf(node).y) * view.k + view.y,
         reach: (agent ? node.r : node.reach) * view.k,
         name: lineName(node.name),
-        word: agent ? null : few || chosen || hovered || node.status === "waiting" || node.status === "working"
+        word: agent ? null : few || node.status === "waiting" || node.status === "working"
           ? STATUS_WORDS[node.status].split(" ")[0] : null,
-        rank: chosen ? 0 : hovered ? 1 : agent ? near ? 6 : 7 : ranks[node.status],
+        rank: agent ? quiet ? 8 : 7 : ranks[node.status],
         focus: chosen || hovered,
         extra: agent,
-        silent: node.leaving || (agent && !known(node.name)) || (agent && !hovered && !near && view.k < 1.5 && graph.agents.length > 12),
+        silent: node.leaving || (agent && !known(node.name)) || (quiet && !hovered && !chosen && !near),
       };
     });
-    // A look with the pointer must not rearrange the names for good.
-    const transient = known(focus.hovered) && focus.hovered !== focus.selected;
-    return {nodes, ...placeLabels(nodes, width, height, measure, memory, !transient)};
+    // Names find their places while all nodes are at rest, then float with their nodes: none changes sides.
+    const scene = {nodes, ...placeLabels(nodes, width, height, measure, memory)};
+    for (const node of nodes) {
+      const sway = swayOf(graph.nodes.get(node.key)), label = scene.labels.get(node.key);
+      Object.assign(node, {swayX: sway.x * view.k, swayY: sway.y * view.k});
+      node.x += node.swayX;
+      node.y += node.swayY;
+      if (label) scene.labels.set(node.key, {...label, left: label.left + node.swayX, right: label.right + node.swayX,
+                                             top: label.top + node.swayY, bottom: label.bottom + node.swayY});
+    }
+    return scene;
   }
 
   /** The graph in words. */
@@ -1431,7 +1567,7 @@ globalThis.ArrakeenCore = (() => {
   // ----- timeline: bars -----
 
   const MIN_BAR = 2;
-  const LANE = {min: 20, max: 28};
+  const LANE = {min: 17, max: 22};
 
   /** Usable periods by start. One that reaches the time of the snapshot is open: it grows with the clock. */
   function cleanPeriods(list, generatedAt, running) {
@@ -1703,6 +1839,7 @@ globalThis.ArrakeenCore = (() => {
     const slot = Math.floor(now / (17 * S));
     const [toolName, toolText] = steps[slot % steps.length];
     const docs = cycle(70, 50), ask = cycle(45, 60, 20);
+    const visit = cycle(14, 10);  // comes and goes, to show how that looks
 
     const sessions = [
       session("demo-1", "orders-api", {
@@ -1759,6 +1896,8 @@ globalThis.ArrakeenCore = (() => {
         status: "ended", statusSince: now - 15 * H, model: "claude-opus-5-5", cwd: "/work/ops", contextTokens: 33000,
         lastPrompt: "Plan a load test for the order service.", lastReply: "The plan is in docs/load-test.md.",
         startedAt: now - 17 * H, lastActivityAt: now - 15 * H}),
+      ...(visit.on ? [session("demo-11", "quick-question", {
+        statusSince: visit.since, startedAt: visit.since, lastActivityAt: visit.since, cwd: "/work/scratch"})] : []),
     ];
 
     const drift = now % (6 * MIN_);  // so that the times of the subagents move on
@@ -1840,7 +1979,7 @@ globalThis.ArrakeenCore = (() => {
           modelLabel, filterSessions, sortSessions, neighbour, agentKey, duration, shortAge, since, clock,
           tokens, bytes, percent, share, shortenLeft, safeUrl, shortcut, parseSizes, fitSizes, sizeLimits,
           movedSizes, middle, FORCES, DEFAULT_FORCES, parseForces, repulsion, nodeRadius, graphLinks, createGraph,
-          syncGraph, heatAll, isWarm, isFading, stepFades, stepGraph, settleGraph, dragNode, dropNode, releaseNode,
+          syncGraph, heatAll, isWarm, isFading, floatGraph, trailAgents, restAgents, isTrailing, stepFades, stepGraph, settleGraph, dragNode, pinNode, freeNode,
           zoomAt, toWorld, fitView, revealView, hitNode, linkCurve, shortenRight, lineName, placeLabels, graphScene, graphSummary,
           DAY, MIN_SPAN, timeAt, xOfTime, viewAtNow, panTime, zoomTime, followClock, wheelUnit, wheelMove, TIMELINE_KEYS, timelineKey, nowLabel,
           dayText, timeTicks, timelineLanes, timeRuns, coveredTime, hitRun, laneAt, laneHeight, nameColumn, periodText, readoutPlace,
@@ -1998,13 +2137,65 @@ function fitFolders() {
   const nodes = [...document.querySelectorAll(".folder")].map(node => [node, node.clientWidth]);
   for (const [node, width] of nodes) {
     const key = `${width} ${node.path}`;
-    if (!width || node.fitted === key) continue;
+    if (!width || node.fitted === key || node.classList.contains("rolling")) continue;
     node.fitted = key;
     const style = getComputedStyle(node);  // style.font is empty because of the tabular numerals
     ruler.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     setText(node, core.shortenLeft(node.path, text => ruler.measureText(text).width <= width - 1));
   }
 }
+
+// Lines never wrap. Those that are cut off slide sideways while the pointer is on their row, and back again.
+// Each frame measures anew, so texts, widths and rows may change meanwhile. This sets scrollLeft because
+// Chrome does not repaint the text while text-indent changes in small steps.
+const ROLLING_ROWS = ".row, .lane, #message-rows > li, .notice, .stack > li, .facts > div", ROLLING_LINES = ".one-line, .folder";
+const rolled = {row: null, starts: new Map(), frame: 0};  // starts: line -> time at which its current round began
+
+function rollRow(row) {
+  rolled.row = row;
+  if (row && !rolled.frame) rolled.frame = requestAnimationFrame(rollLines);
+}
+
+function rollLines(now) {
+  const {row, starts} = rolled;
+  const lines = !row?.isConnected || state.reduced.matches ? []
+    : [row, ...row.querySelectorAll(ROLLING_LINES)].filter(line => line.matches(ROLLING_LINES));
+  const left = [...starts.keys()].filter(line => !lines.includes(line));
+  for (const line of left) {
+    starts.delete(line);
+    line.classList.remove("rolling");
+    line.scrollLeft = 0;
+    line.fitted = null;
+  }
+  if (left.some(line => line.path !== undefined)) fitFolders();
+  for (const line of lines) {
+    if (!starts.has(line)) starts.set(line, now);
+    line.classList.add("rolling");
+    if (line.path) setText(line, line.path);  // folders are cut in the script
+    const hidden = line.scrollWidth - line.clientWidth;
+    const there = hidden / 0.06, back = Math.min(there, 600);  // ms, at 60 px a second
+    let time = now - starts.get(line);
+    if (hidden < 2 || time > 2200 + there + back) starts.set(line, now), time = 0;
+    const place = hidden < 2 ? 0 : time < 1700 + there ? core.clamp((time - 500) * 0.06, 0, hidden)
+      : hidden * Math.max(0, 1 - (time - 1700 - there) / back);
+    line.scrollLeft = place;
+    if (place && !line.scrollLeft) line.scrollLeft = -place;  // right-to-left text
+  }
+  rolled.frame = row ? requestAnimationFrame(rollLines) : 0;
+}
+
+/** A new order must not bring another row under the pointer: the row there keeps its place, the others move around it. */
+function keepPointed(box, items, idOf) {
+  const index = [...box.children].indexOf(rolled.row), item = index < 0 ? null : items.find(one => idOf(one) === rolled.row.sessionId);
+  if (!item) return items;
+  const others = items.filter(one => one !== item);
+  others.splice(index, 0, item);
+  return others;
+}
+document.addEventListener("pointerover", event => {
+  if (event.pointerType !== "touch") rollRow(event.target.closest?.(ROLLING_ROWS) ?? event.target.closest?.(".one-line") ?? null);
+});
+document.documentElement.addEventListener("pointerleave", () => rollRow(null));
 
 const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const sessionById = id => state.snapshot?.sessions.find(session => session.id === id);
@@ -2072,6 +2263,7 @@ function renderMachine() {
     setText(box.extra, item.extra);
     setAttr(box, "title", item.title || `${item.name} ${item.value} ${item.extra}`);
     box.fill.style.width = `${(item.share ?? 0) * 100}%`;
+    setAttr(box.fill, "data-level", item.share >= 0.9 ? "alert" : item.share >= 0.75 ? "warn" : "good");
   });
   const warnings = state.snapshot?.warnings.length ?? 0;
   setHidden($("open-warnings"), !warnings);
@@ -2106,7 +2298,8 @@ for (const status of core.STATUSES) {
 
 function renderList(now) {
   const all = state.snapshot?.sessions ?? [];
-  const {counts, visible} = core.filterSessions(all, state.query, state.statuses);
+  const {counts, visible: sorted} = core.filterSessions(all, state.query, state.statuses);
+  const visible = keepPointed($("rows"), sorted, session => session.id);
   for (const button of $("filters").children) {
     setText(button.number, state.snapshot ? String(counts[button.status]) : DASH);
     setAttr(button, "aria-pressed", state.statuses.has(button.status));
@@ -2128,7 +2321,8 @@ function renderList(now) {
     setAttr(row, "tabindex", session.id === tabStop ? 0 : -1);
     setAttr(row, "aria-selected", session.id === state.selectedId);
   });
-  if (before.join() === state.visible.join()) update();
+  const pointed = $("rows").contains(rolled.row) && state.visible.includes(rolled.row.sessionId);  // is in place already
+  if (pointed || before.join() === state.visible.join()) update();
   else keepListPlace(update);
   if (hadFocus && !document.activeElement?.classList.contains("row")) focusRow(state.cursorId);
 
@@ -2239,16 +2433,77 @@ $("rows").addEventListener("keydown", event => {
 
 // ---------- session graph ----------
 
-for (let i = 0; i < 15; i++) {  // wind ripples, closer together towards the horizon
-  const y = 170 + 7 * i + 1.6 * i * i, h = 5 + i * 1.7;
-  $("ripples").append(svg("path", {d: `M-20 ${y}C130 ${y - 2 * h} 230 ${y + 2 * h} 400 ${y}S700 ${y - 2 * h} 920 ${y + h}`}));
+{  // lines of equal height in an invented dune field, behind the graph
+  const WIDTH = 1200, HEIGHT = 900, STEP = 12, LEVELS = 11;
+  const heightAt = (x, y) => {
+    const u = x / 210 + 0.9 * Math.sin(y / 170 + 0.6), v = y / 120 + 0.8 * Math.sin(x / 260) + 0.35 * Math.sin(x / 90 + y / 140);
+    return Math.sin(u) * Math.cos(v) + 0.55 * Math.sin(0.53 * u - 0.8 * v + 1.3) + 0.3 * Math.sin(1.7 * u + 0.6 * v);
+  };
+  const field = (x, y) => x <= 0 || y <= 0 || x >= WIDTH || y >= HEIGHT ? -9 : heightAt(x, y);  // low at the border, so every line closes
+  for (let level = 0; level < LEVELS; level++) {
+    const at = -1.35 + 2.7 * (level + 0.5) / LEVELS, next = new Map();  // point -> the two points beside it
+    const join = (one, other) => next.set(one, [...next.get(one) ?? [], other]);
+    for (let x = 0; x < WIDTH; x += STEP) {
+      for (let y = 0; y < HEIGHT; y += STEP) {
+        const corners = [[x, y], [x + STEP, y], [x + STEP, y + STEP], [x, y + STEP]].map(([a, b]) => [a, b, field(a, b) - at]);
+        const cuts = [];
+        corners.forEach((corner, i) => {  // where the line crosses the sides of this square
+          let [from, to] = [corner, corners[(i + 1) % 4]];
+          if (from[2] < 0 === to[2] < 0) return;
+          if (from[2] > 0) [from, to] = [to, from];  // the same point from both squares
+          const part = from[2] / (from[2] - to[2]);
+          cuts.push(`${(from[0] + (to[0] - from[0]) * part).toFixed(2)} ${(from[1] + (to[1] - from[1]) * part).toFixed(2)}`);
+        });
+        for (let i = 0; i + 1 < cuts.length; i += 2) { join(cuts[i], cuts[i + 1]); join(cuts[i + 1], cuts[i]); }
+      }
+    }
+    let path = "";
+    while (next.size) {  // walk around each line
+      const loop = [];
+      let [point] = next.keys();
+      while (point !== undefined) {
+        const beside = next.get(point);
+        next.delete(point);
+        loop.push(point);
+        point = beside.find(other => next.has(other));
+      }
+      path += `M${loop.join("L")}Z`;
+    }
+    $("ripples").append(svg("path", {d: path, "stroke-opacity": (0.45 + 0.55 * level / LEVELS).toFixed(2)}));  // higher is clearer
+  }
 }
 
 const canvas = $("graph-canvas"), pen = canvas.getContext("2d");
 const rootStyle = getComputedStyle(document.documentElement);
-const color = Object.fromEntries(["sand-1", "sand-2", "sand-3", "line", "handle", "ink", "soft", "shade", "spice", "spice-text"]
-  .map(name => [name, rootStyle.getPropertyValue(`--${name}`).trim()]));
-const NAME_FONT = `600 12px ${rootStyle.fontFamily}`, SMALL_FONT = `11.5px ${rootStyle.fontFamily}`;
+const color = {};   // of the theme, for the canvases
+
+// ---------- theme ----------
+
+const THEMES = ["auto", "latte", "frappe", "macchiato", "mocha"];
+const darkSystem = matchMedia("(prefers-color-scheme: dark)");
+
+function applyTheme() {
+  const wanted = saved.get("arrakeen.theme"), theme = THEMES.includes(wanted) ? wanted : "auto";
+  document.documentElement.dataset.theme = theme === "auto" ? (darkSystem.matches ? "mocha" : "latte") : theme;
+  $("theme").value = theme;
+  for (const name of ["base", "mantle", "crust", "line", "handle", "ink", "soft", "accent", "busy", "busy-text", "good", "alert"]) {
+    color[name] = rootStyle.getPropertyValue(`--${name}`).trim();
+  }
+}
+applyTheme();
+
+function changeTheme() {
+  applyTheme();
+  graph.drawn = timeline.drawn = "";  // both pictures have the old colors
+  render();
+}
+$("theme").addEventListener("change", () => {
+  saved.set("arrakeen.theme", $("theme").value);
+  changeTheme();
+});
+darkSystem.addEventListener("change", changeTheme);
+
+const NAME_FONT = `600 11px ${rootStyle.fontFamily}`, SMALL_FONT = `10.5px ${rootStyle.fontFamily}`;
 const markPaths = Object.fromEntries(Object.entries(MARKS).map(([status, parts]) =>
   [status, parts.map(([kind, d]) => [kind, new Path2D(d)])]));
 
@@ -2264,6 +2519,7 @@ const graph = {
   scene: null,         // circles and labels on the screen; null when they must be placed again
   places: new Map(),   // where the labels were
   phase: 0,            // of the waves in working sessions
+  floated: 0,          // seconds in motion
   frame: 0, last: 0,
   drawn: "",           // graphLook() of the last picture
 };
@@ -2279,6 +2535,15 @@ function nameWidth(text) {
   }
   return width;
 }
+
+document.fonts.addEventListener("loadingdone", () => {  // texts were measured in another font until now
+  widths.clear();
+  axisWidths.clear();
+  graph.places.clear();
+  graph.drawn = timeline.drawn = "";
+  fitFolders();
+  render();
+});
 
 /** May the graph move by itself? Old data stands still. */
 const graphMayMove = () => motionAllowed() && !document.body.classList.contains("stale");
@@ -2311,6 +2576,7 @@ function graphChanged() {
   if (!graph.width || document.hidden) return;
   if (!graphMayMove()) {
     core.stepFades(graph.sim, true);
+    core.restAgents(graph.sim);
     if (state.reduced.matches && !pointer?.node) core.settleGraph(graph.sim, state.forces);
     if (graph.goal) { graph.view = graph.goal; graph.goal = null; }
   }
@@ -2322,7 +2588,7 @@ function graphChanged() {
 function wakeGraph() {
   const {sim} = graph;
   if (graph.frame || !graph.width || !graphMayMove()) return;
-  if (graph.goal || core.isWarm(sim) || core.isFading(sim) || sim.sessions.some(node => node.status === "working")) {
+  if (sim.nodes.size || graph.goal) {
     graph.frame = requestAnimationFrame(graphFrame);
   } else {
     graph.last = 0;
@@ -2333,20 +2599,21 @@ function graphFrame(time) {
   graph.frame = 0;
   if (!graphMayMove()) return;
   const {sim} = graph;
-  const moving = graph.goal || core.isWarm(sim) || core.isFading(sim);
+  const moving = graph.goal || core.isWarm(sim) || core.isFading(sim) || core.isTrailing(sim);
   const passed = graph.last ? time - graph.last : 50;
-  if (passed < (moving ? 12 : 45)) return wakeGraph();  // the waves alone need no more than 20 pictures a second
+  if (passed < (moving ? 12 : 30)) return wakeGraph();  // floating alone is slow and needs fewer pictures
   graph.last = time;
   graph.phase = (graph.phase + Math.min(passed, 100) / 2600) % 1;
-  if (moving) {
-    for (let i = core.clamp(Math.round(passed / 17), 1, 3); i > 0; i--) {
-      if (core.isWarm(sim)) core.stepGraph(sim, state.forces);
-      core.stepFades(sim);
-      glide();
-    }
-    if (!core.isWarm(sim) && graph.automatic && !graph.goal && !pointer && !allInView()) graph.goal = fittedView();
-    graph.scene = null;
+  graph.floated += Math.min(passed, 100) / 1000;
+  for (let i = core.clamp(Math.round(passed / 17), 1, 3); i > 0; i--) {
+    if (core.isWarm(sim)) core.stepGraph(sim, state.forces);
+    core.floatGraph(sim, graph.floated, state.forces.float);
+    core.trailAgents(sim);
+    core.stepFades(sim);
+    glide();
   }
+  if (moving && !core.isWarm(sim) && graph.automatic && !graph.goal && !pointer && !allInView()) graph.goal = fittedView();
+  graph.scene = null;
   drawGraph();
   wakeGraph();
 }
@@ -2413,10 +2680,68 @@ function drawGraph() {
   for (const {left, top, right, bottom} of scene.labels.values()) pen.fillRect(left, top + 1, right - left, bottom - top - 2);
   pen.globalCompositeOperation = "source-over";
   for (const node of sim.nodes.values()) drawNode(node, circles.get(node.key), node.key === focus.selected);
+  for (const node of sim.nodes.values()) if (node.show && node.agent === null) SHOWS[node.leaving ? "leave" : "come"].draw(node, circles.get(node.key));
   for (const [key, label] of scene.labels) drawLabel(label, sim.nodes.get(key), key === focus.selected, circles.get(key));
   pen.globalAlpha = 1;
   graph.drawn = graphLook();
   renderGraphNote(focus.hovered);
+}
+
+// ----- sessions that come and go -----
+
+const VIVID = 0.5;  // how strong the sand is, from 0 to 1
+const part = (t, from, to) => core.clamp((t - from) / (to - from), 0, 1);
+const smooth = t => t * t * (3 - 2 * t);
+
+/** A grain of sand: a direction, and five random numbers from 0 to 1 (or -1 to 1 for x and y). */
+const newSand = count => Array.from({length: count}, (_, i) => ({
+  angle: 2 * Math.PI * (i + Math.random()) / count, far: Math.random(), late: Math.random(), size: 0.8 + 1.4 * Math.random(),
+  x: 2 * Math.random() - 1, y: 2 * Math.random() - 1, ink: ["busy", "warn", "handle"][i % 3]}));
+
+function drawGrain(x, y, size, ink, alpha) {
+  if (alpha <= 0) return;
+  pen.globalAlpha = Math.min(1, VIVID * alpha);
+  pen.fillStyle = color[ink];
+  pen.beginPath();
+  pen.arc(x, y, size, 0, 2 * Math.PI);
+  pen.fill();
+}
+
+// How a session comes and leaves. t runs from 0 to 1; seen(t) is how much of the node itself is there.
+const SHOWS = {
+  come: {  // sand gathers and becomes the node
+    seen: t => smooth(part(t, 0.55, 0.9)),
+    draw(node, {x, y, r}) {
+      const t = node.fade;
+      node.sandIn ??= newSand(46);
+      for (const {angle, far, late, size, ink} of node.sandIn) {
+        const near = smooth(part(t, 0.25 * late, 0.45 + 0.3 * late)), turn = angle + 1.4 * (1 - near);
+        const away = r * ((1.8 + 3 * far) * (1 - near) + 0.85 * Math.sqrt(far) * near);
+        drawGrain(x + away * Math.cos(turn), y + away * Math.sin(turn), 1.1 * size, ink,
+                  1.3 * Math.min(1, 5 * t) * (1 - smooth(part(t, 0.7, 0.95))));
+      }
+    },
+  },
+  leave: {  // the node turns into sand, and the wind takes it
+    seen: t => 1 - smooth(part(t, 0.02, 0.42)),
+    draw(node, circle) {
+      const t = 1 - node.fade, {r} = circle;
+      node.sandOut ??= newSand(64);
+      for (const {far, late, size, ink, x, y} of node.sandOut) {
+        const gone = part(t, 0.11 - 0.09 * x + 0.14 * late, 0.7 + 0.3 * late);  // the side in the wind goes first
+        drawGrain(circle.x + 0.95 * r * x + gone * gone * r * (4.4 + 3.2 * far),
+                  circle.y + 0.95 * r * y * Math.sqrt(1 - x * x) - gone * r * (0.5 + 1.3 * late) + 0.4 * r * Math.sin(5 * gone + 6 * far) * gone,
+                  size * (1.25 - 0.6 * gone), ink, 1.5 * Math.min(1, 7 * t) * (1 - gone));
+      }
+    },
+  },
+};
+
+/** How much of a node is there, from 0 to 1. Subagents come and go with their session. */
+function presence(node) {
+  const own = !node.show ? node.fade : node.leaving ? SHOWS.leave.seen(1 - node.fade) : SHOWS.come.seen(node.fade);
+  const parent = node.agent !== null && graph.sim.nodes.get(node.session);
+  return parent ? Math.min(own, presence(parent)) : own;
 }
 
 function drawAgentLines(circles) {
@@ -2425,7 +2750,7 @@ function drawAgentLines(circles) {
   for (const agent of graph.sim.nodes.values()) {
     const from = agent.agent !== null && circles.get(agent.session), to = circles.get(agent.key);
     if (!from) continue;
-    pen.globalAlpha = agent.fade;
+    pen.globalAlpha = presence(agent);
     pen.beginPath();
     pen.moveTo(from.x, from.y);
     pen.lineTo(to.x, to.y);
@@ -2438,8 +2763,8 @@ function drawLinks(circles, near) {
   for (const link of graph.sim.links) {
     const a = circles.get(link.from), b = circles.get(link.to), chosen = near.has(link.from) || near.has(link.to);
     const {start, end, cx, cy, at} = core.linkCurve(a, b);
-    pen.globalAlpha = Math.min(graph.sim.nodes.get(link.from).fade, graph.sim.nodes.get(link.to).fade) * (chosen ? 1 : near.size || many ? 0.45 : 0.75);
-    pen.strokeStyle = pen.fillStyle = chosen ? color.shade : color.handle;
+    pen.globalAlpha = Math.min(presence(graph.sim.nodes.get(link.from)), presence(graph.sim.nodes.get(link.to))) * (chosen ? 1 : near.size || many ? 0.45 : 0.75);
+    pen.strokeStyle = pen.fillStyle = chosen ? color.accent : color.handle;
     pen.lineWidth = (chosen ? 1.5 : 1) + Math.min(1, Math.log10(link.count) / 2);
     pen.beginPath();
     pen.moveTo(start.x, start.y);
@@ -2451,18 +2776,18 @@ function drawLinks(circles, near) {
     pen.lineTo(end.x + 6 * ux - 3.2 * uy, end.y + 6 * uy + 3.2 * ux);
     pen.lineTo(end.x + 6 * ux + 3.2 * uy, end.y + 6 * uy - 3.2 * ux);
     pen.fill();
-    counts.push({text: String(link.count), chosen, at, show: link.count > 1 || chosen || !many, long: Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r > 40});
+    const still = ({x, y, swayX, swayY, r}) => ({x: x - swayX, y: y - swayY, r});
+    counts.push({text: String(link.count), chosen, at, atRest: core.linkCurve(still(a), still(b)).at, show: link.count > 1 || chosen || !many, late: many && link.count === 1, long: Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r > 40});
   }
   if (!graph.scene.counts) {  // numbers only where they touch nothing
-    counts.sort((a, b) => b.chosen - a.chosen);
+    counts.sort((a, b) => a.late - b.late);  // those shown only for a look come last, so the others stay
     for (const count of counts) {
       const w = nameWidth(count.text) / 2 + 2;
       for (const t of count.long && count.show ? [0.5, 0.4, 0.6, 0.3, 0.7] : []) {
-        const {x, y} = count.at(t), box = {left: x - w, right: x + w, top: y - 7, bottom: y + 7};
+        const {x, y} = count.atRest(t), box = {left: x - w, right: x + w, top: y - 7, bottom: y + 7};
         if (graph.scene.occupancy.touches(box, 1)) continue;
         graph.scene.occupancy.add(box);
-        count.x = x;
-        count.y = y;
+        Object.assign(count, count.at(t));
         break;
       }
     }
@@ -2473,12 +2798,12 @@ function drawLinks(circles, near) {
   pen.textBaseline = "middle";
   for (const {text, x, y, chosen} of graph.scene.counts) {
     pen.globalAlpha = 1;
-    haloText(text, x, y, chosen ? color.shade : color.soft);
+    haloText(text, x, y, chosen ? color.accent : color.soft);
   }
 }
 
 function haloText(text, x, y, fill) {
-  pen.strokeStyle = color["sand-1"];
+  pen.strokeStyle = color.base;
   pen.lineWidth = 3.5;
   pen.strokeText(text, x, y);
   pen.fillStyle = fill;
@@ -2488,19 +2813,19 @@ function haloText(text, x, y, fill) {
 function drawNode(node, circle, selected) {
   const {x, y, r} = circle, agent = node.agent !== null, working = !agent && node.status === "working";
   if (x < -r - 9 || y < -r - 9 || x > graph.width + r + 9 || y > graph.height + r + 9) return;
-  pen.globalAlpha = node.fade;
+  pen.globalAlpha = presence(node);
   pen.beginPath();
   pen.arc(x, y, r, 0, 2 * Math.PI);
-  pen.fillStyle = agent ? color["sand-1"] : node.status === "ended" ? color["sand-2"] : color["sand-3"];
+  pen.fillStyle = agent ? color.base : node.status === "ended" ? color.mantle : color.crust;
   pen.fill();
   pen.lineWidth = working ? 1.8 : 1;
-  pen.strokeStyle = working ? color.spice : node.status === "waiting" ? color.ink : agent ? color.line : color.handle;
+  pen.strokeStyle = working ? color.busy : node.status === "waiting" ? color.alert : agent ? color.line : color.handle;
   pen.stroke();
   if (selected || node.key === graph.hovered) {
     pen.beginPath();
-    pen.arc(x, y, r + 3.5, 0, 2 * Math.PI);
-    pen.lineWidth = selected ? 2.5 : 1.2;
-    pen.strokeStyle = color.shade;
+    pen.arc(x, y, r + 2.6, 0, 2 * Math.PI);
+    pen.lineWidth = selected ? 2 : 1.2;
+    pen.strokeStyle = color.accent;
     pen.stroke();
   }
   // The marks of the list, 16 units wide, at the size of the node.
@@ -2514,9 +2839,10 @@ function drawNode(node, circle, selected) {
     pen.rect(0, 0, 16, 16);
     pen.clip();
   }
-  const ink = working ? color.spice : node.status === "ended" || agent ? color.soft : color.ink;
+  const ink = {working: color.busy, running: color.busy, waiting: color.alert, stopped: color.alert, done: color.good}[node.status]
+    ?? (node.status === "ended" || agent ? color.soft : color.ink);
   for (const [kind, path] of markPaths[node.status]) {
-    pen.strokeStyle = kind === "cut" ? color["sand-1"] : ink;
+    pen.strokeStyle = kind === "cut" ? color.base : ink;
     pen.fillStyle = ink;
     pen.lineWidth = 1.7;
     if (kind === "wave") pen.translate(8 * graph.phase, 0);
@@ -2529,11 +2855,11 @@ function drawNode(node, circle, selected) {
 
 function drawLabel(label, node, selected, circle) {
   const x = {left: label.left + 1, right: label.right - 1, center: (label.left + label.right) / 2}[label.align];
-  pen.globalAlpha = node.fade;
+  pen.globalAlpha = presence(node);
   const dx = core.clamp(circle.x, label.left, label.right) - circle.x, dy = core.clamp(circle.y, label.top, label.bottom) - circle.y;
   const away = Math.hypot(dx, dy);
   if (circle.focus && away > circle.r + 20) {  // a revealed name can be far away: a line leads to it
-    pen.strokeStyle = color.shade;
+    pen.strokeStyle = color.accent;
     pen.lineWidth = 1;
     pen.beginPath();
     pen.moveTo(circle.x + dx / away * (circle.r + 4), circle.y + dy / away * (circle.r + 4));
@@ -2545,12 +2871,12 @@ function drawLabel(label, node, selected, circle) {
   pen.font = node.agent === null ? NAME_FONT : SMALL_FONT;
   haloText(label.name, x, label.top + 11.5, node.status === "ended" || node.agent !== null ? color.soft : color.ink);
   if (selected) {
-    pen.fillStyle = color.shade;
+    pen.fillStyle = color.accent;
     pen.fillRect(label.left + 1, label.top + 14, label.right - label.left - 2, 1.5);
   }
   if (!label.word) return;
   pen.font = SMALL_FONT;
-  haloText(label.word, x, label.top + 25.5, node.status === "working" ? color["spice-text"] : color.soft);
+  haloText(label.word, x, label.top + 25.5, node.status === "working" ? color["busy-text"] : node.status === "waiting" ? color.alert : color.soft);
 }
 
 /** One line in the header: the node under the pointer, or the size of the graph. */
@@ -2613,26 +2939,28 @@ canvas.addEventListener("pointermove", event => {
     Object.assign(pointer, {x, y});
   }
   pointer.moved = true;
+  pointer.pin = event.shiftKey;
   graphChanged();
 });
 canvas.addEventListener("pointerup", event => {
   if (event.pointerId !== pointer?.id) return;
   const {node, moved} = pointer;
+  pointer.pin = event.shiftKey;
   if (!moved) select(node?.session ?? null);
 });
 canvas.addEventListener("lostpointercapture", () => {
   if (!pointer) return;
-  const {node, moved} = pointer;
+  const {node, moved, pin} = pointer;
   pointer = null;
   canvas.classList.remove("moving");
-  if (node && moved) core.dropNode(node);
+  if (node && moved) pin ? core.pinNode(node) : core.freeNode(graph.sim, node);
   graphChanged();
 });
 canvas.addEventListener("pointerleave", () => { if (!pointer) hover(null); });
 canvas.addEventListener("dblclick", event => {
   const node = nodeAt(event);
-  if (!node) return;
-  core.releaseNode(graph.sim, node);
+  if (!node?.pinned) return;
+  core.freeNode(graph.sim, node);
   graphChanged();
 });
 canvas.addEventListener("wheel", event => {
@@ -2686,13 +3014,14 @@ let factBox = $("d-facts");
 for (const [label, , wide] of FACTS) {
   if (label === "Started") factBox = $("d-process");
   const box = make("div", wide ? "wide" : "");
-  facts[label] = make("dd");
+  facts[label] = make("dd", label === "Running tool" ? "" : "one-line");
   box.append(make("dt", "", label), facts[label]);
   factBox.append(box);
 }
 facts.Folder.className = "folder";
 facts.Folder.dir = "ltr";
-const toolLine = make("div"), toolSummary = make("code");
+const toolLine = make("div", "one-line"), toolSummary = make("code", "one-line");
+toolSummary.style.display = "block";
 facts["Running tool"].append(toolLine, toolSummary);
 $("d-state").prepend(newMark());
 
@@ -2744,7 +3073,7 @@ function renderDetails(now) {
     const item = make("li", "agent"), body = make("div");
     item.mark = newMark();
     item.name = make("div", "one-line");
-    item.meta = make("div", "meta");
+    item.meta = make("div", "meta one-line");
     body.append(item.name, item.meta);
     item.append(item.mark, body);
     return item;
@@ -2760,12 +3089,12 @@ function renderDetails(now) {
 
   const mine = state.snapshot.messages.filter(m => m.from === session.id || m.to === session.id).slice(-50).reverse();
   renderBlock("d-messages", mine, m => m.id, () => {
-    const item = make("li"), head = make("div", "meta");
+    const item = make("li"), head = make("div", "meta person");
     item.way = make("span");
-    item.other = make("button", "link");
+    item.other = make("button", "link one-line");
     item.other.type = "button";
     item.when = make("span");
-    head.append(item.way, " ", item.other, " ", item.when);
+    head.append(item.way, item.other, item.when);
     item.text = make("p", "text");
     item.append(head, item.text);
     return item;
@@ -2800,11 +3129,12 @@ document.addEventListener("click", event => {
 const AXIS = 24;      // px above the lanes, as #time-scroll in the style
 const OPEN_END = 12;  // px behind the time scale, for the tips of open bars
 const timeCanvas = $("time-canvas"), brush = timeCanvas.getContext("2d"), timeScroll = $("time-scroll");
-const AXIS_FONT = `11.5px ${rootStyle.fontFamily}`, DATE_FONT = `650 11.5px ${rootStyle.fontFamily}`;
+const AXIS_FONT = `10.5px ${rootStyle.fontFamily}`, DATE_FONT = `650 10.5px ${rootStyle.fontFamily}`;
 
 const timeline = {
   snapshot: null,   // the one the lanes were made from
-  lanes: [],
+  sorted: [],
+  lanes: [],        // the same, but the lane under the pointer keeps its place
   clock: null,      // "now" of the panel: whole seconds; stands still with paused motion and old data
   view: null,
   width: 0, height: 0, lane: 22,  // px: of the time scale, of the canvas, of one lane
@@ -2840,9 +3170,12 @@ function renderTimeline(now) {
   if (!snapshot) timeline.clock = timeline.view = null;
   if (snapshot !== timeline.snapshot) {
     timeline.snapshot = snapshot;
-    timeline.lanes = snapshot ? core.timelineLanes(snapshot) : [];
+    timeline.sorted = snapshot ? core.timelineLanes(snapshot) : [];
     timeline.drawn = "";
   }
+  const lanes = keepPointed($("time-lanes"), timeline.sorted, lane => lane.session.id);
+  if (lanes.some((lane, i) => lane !== timeline.lanes[i])) timeline.drawn = "";
+  timeline.lanes = lanes;
   setHidden($("time-area"), !any);
   setHidden($("time-key"), !any);
   setHidden($("time-now"), !any);
@@ -2896,6 +3229,7 @@ function showTimeline() {
     const {session} = lanes[i];
     setAttr(row, "class", `lane is-${session.status}${session.id === state.selectedId ? " chosen" : ""}${session === over?.session ? " over" : ""}`);
   }
+  if (timeline.at && !timeline.at.touch) rollRow(over ? $("time-lanes").children[lanes.indexOf(over)] : null);  // the chart belongs to the lane
   const look = JSON.stringify([view, stale, timeline.width, timeline.height, timeline.lane, timeScroll.scrollTop, devicePixelRatio, over && timeline.at.x]);
   if (look !== timeline.drawn && timeline.width) {
     timeline.drawn = look;
@@ -2946,14 +3280,14 @@ function drawTimeline(stale, over) {
     if (top > height) break;
     brush.globalAlpha = session.status === "ended" ? 0.5 : 1;
     for (const run of core.timeRuns(agents, view, width, clock, true)) {  // hollow, behind the solid turns
-      brush.fillStyle = color[run.open ? "spice" : "handle"];
+      brush.fillStyle = color[run.open ? "busy" : "handle"];
       box(run.x0, middle - bar / 2, run.x1, 1);
       box(run.x0, middle + bar / 2 - 1, run.x1, 1);
       box(run.x0, middle - bar / 2, run.x0 + 1, bar);
       if (!run.open) box(run.x1 - 1, middle - bar / 2, run.x1, bar);
     }
     for (const run of core.timeRuns(bars, view, width, clock, true)) {
-      brush.fillStyle = color[run.open ? "spice" : "handle"];
+      brush.fillStyle = color[run.open ? "busy" : "handle"];
       box(run.x0, middle - bar / 2, run.x1, bar);
       if (!run.open || !view.follow || stale) continue;
       brush.beginPath();  // the open end: a tip that points on
@@ -2969,7 +3303,7 @@ function drawTimeline(stale, over) {
   }
   brush.globalAlpha = 1;
   if (over) {
-    brush.fillStyle = color.shade;
+    brush.fillStyle = color.accent;
     box(at.x, AXIS, at.x + 1, height);
   }
   brush.restore();
@@ -3042,7 +3376,8 @@ timeCanvas.addEventListener("wheel", event => {
 // A pinch, or Ctrl+wheel, beside the lanes would make the whole page larger.
 $("time-area").addEventListener("wheel", event => { if (event.ctrlKey) event.preventDefault(); }, {passive: false});
 
-const pointAt = event => ({x: event.offsetX, y: event.offsetY, clientX: event.clientX, clientY: event.clientY});
+const pointAt = event => ({x: event.offsetX, y: event.offsetY, clientX: event.clientX, clientY: event.clientY,
+                         touch: event.pointerType === "touch"});
 
 timeCanvas.addEventListener("pointerdown", event => {
   if (event.button !== 0 || grip) return;
@@ -3085,6 +3420,21 @@ new ResizeObserver(() => {
 
 // ---------- messages ----------
 
+let messageHold = 0;  // where the list was scrolled to for the message under the pointer
+/** New messages come in above. The one under the pointer stays there; the list is at its top again when the pointer leaves. */
+function keepMessagePlace(change) {
+  const box = $("message-scroll"), row = $("message-rows").contains(rolled.row) ? rolled.row : null;
+  const top = row?.getBoundingClientRect().top, atTop = !box.scrollTop || box.scrollTop === messageHold;
+  change();
+  if (!row?.isConnected) return;
+  box.scrollTop += row.getBoundingClientRect().top - top;
+  if (atTop) messageHold = box.scrollTop;
+}
+$("message-scroll").addEventListener("pointerleave", () => {
+  if ($("message-scroll").scrollTop === messageHold) $("message-scroll").scrollTop = 0;
+  messageHold = 0;
+});
+
 function renderMessages(now) {
   const all = state.snapshot?.messages ?? [];
   const shown = all.slice(-MAX_MESSAGES).reverse();
@@ -3092,7 +3442,7 @@ function renderMessages(now) {
     : all.length ? `${all.length} in the last 24 hours` : "");
   setHidden($("message-empty"), all.length > 0);
   setText($("message-empty"), state.snapshot ? "No session wrote to another one in the last 24 hours." : "No data yet.");
-  syncList($("message-rows"), shown, message => message.id, message => {
+  keepMessagePlace(() => syncList($("message-rows"), shown, message => message.id, message => {
     const item = make("li"), body = make("div"), who = make("div", "who");
     item.when = make("time");
     item.from = make("button", "link one-line");
@@ -3106,23 +3456,25 @@ function renderMessages(now) {
       if (!state.expanded.delete(message.id)) state.expanded.add(message.id);
       render();
     });
-    body.append(who, item.text, item.more);
+    const preview = make("div", "preview");
+    preview.append(item.text, item.more);
+    body.append(who, preview);
     item.append(item.when, body);
     return item;
   }, (item, message) => {
     const open = state.expanded.has(message.id);
     const text = message.text ?? DASH;
-    const long = text.length > 180 || text.split("\n").length > 2;
+    const long = text.length > 80 || text.includes("\n");
     setText(item.when, core.clock(message.at, message.at));
     setAttr(item.when, "title", core.clock(message.at, now, true));
     setPerson(item.from, message.from, message.fromName);
     setPerson(item.to, message.to, message.toName);
     setText(item.text, text);
-    item.text.classList.toggle("clamped", long && !open);
+    item.text.classList.toggle("one-line", !open);
     setHidden(item.more, !long);
     setText(item.more, open ? "Show less" : "Show all");
     setAttr(item.more, "aria-expanded", open);
-  });
+  }));
 }
 
 // ---------- help and settings ----------
@@ -3294,7 +3646,7 @@ function newNotice({key}) {
     });
     return node;
   };
-  card.heading = part("h4");
+  card.heading = part("h4", "one-line");
   card.heading.dir = "auto";
   const meta = part("div", "notice-meta");
   card.fresh = part("span", "fresh");

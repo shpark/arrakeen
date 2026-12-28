@@ -231,8 +231,17 @@ class RuleTest(ServerCase):
                     if method == "HEAD":
                         self.assertEqual(answer.body, b"")
 
+    def test_serves_its_fonts(self):
+        page = self.get("/", auth=None).body.decode()
+        paths = re.findall(r'url\("(fonts/[^"]+)"\)', page)
+        self.assertEqual(len(paths), 4)
+        for path in paths:
+            answer = self.get(f"/{path}", auth=None)
+            self.assertEqual((answer.status, answer.headers["content-type"], answer.body[:4]),
+                             (200, "font/woff2", b"wOF2"))
+
     def test_serves_no_files(self):
-        for path in ("/index.html", "/arrakeen.py", "/arrakeen_app/", "/../arrakeen.py",
+        for path in ("/fonts/", "/fonts/Funnel-LICENSE.txt", "/fonts/../arrakeen.py", "/index.html", "/arrakeen.py", "/arrakeen_app/", "/../arrakeen.py",
                      "/%2e%2e/arrakeen.py", "/docs/DATA.md", "/.git/config", "*",
                      f"http://127.0.0.1:{self.port}/"):
             with self.subTest(path=path):
@@ -279,7 +288,7 @@ class RuleTest(ServerCase):
             nonces.add(nonce)
             self.assertEqual(policy, (
                 f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
-                "connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; "
+                "connect-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; "
                 "frame-ancestors 'none'"))
             page = answer.body.decode()
             self.assertNotIn("__NONCE__", page)

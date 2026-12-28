@@ -253,5 +253,5 @@ test("the page keeps the security rules", () => {
   for (const tag of page.match(/<(script|style)\b[^>]*>/g)) {
     assert.match(tag, /nonce="__NONCE__"/);
   }
-  assert.doesNotMatch(markup, /(src|href)="(?!data:,")/);
+  assert.doesNotMatch(markup, /(src|href)="(?!data:)/);
 });

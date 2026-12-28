@@ -398,7 +398,7 @@ test("lanes, their height and the readout", () => {
   assert.equal(core.laneAt(60, 0, 20, 3), null);
   assert.equal(core.laneAt(5, 30, 20, 3), 1);
   assert.equal(core.laneAt(-1, 30, 20, 3), null, "the axis");
-  assert.deepEqual([core.laneHeight(500, 3), core.laneHeight(200, 9), core.laneHeight(30, 50), core.laneHeight(100, 0)], [28, 22, 20, 28]);
+  assert.deepEqual([core.laneHeight(500, 3), core.laneHeight(200, 9), core.laneHeight(30, 50), core.laneHeight(100, 0)], [22, 22, 17, 22]);
   assert.ok(core.nameColumn(220) >= 84 && core.nameColumn(3000) <= 200);
   const random = randomFrom(5);
   for (let i = 0; i < 2000; i++) {

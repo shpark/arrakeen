@@ -238,26 +238,98 @@ test("a missing session fades, then goes; one that returns stays where it was", 
   assert.equal(graph.nodes.get("s0"), node);
   assert.equal(node.x, x);
   core.syncGraph(graph, less);
-  for (let i = 0; i < 25; i++) core.stepFades(graph);
+  for (let i = 0; i < 50; i++) core.stepFades(graph);
+  assert.ok(graph.nodes.has("s0"), "blowing away takes its time");
+  for (let i = 0; i < 60; i++) core.stepFades(graph);
   assert.ok(!graph.nodes.has("s0") && !core.isFading(graph));
 });
 
-test("a dropped node stays until it is released", () => {
+test("single sessions come and go with a show, a new set of data does not", () => {
+  const data = synthetic(12, {agents: 12}), {graph} = settled(data);
+  const shown = () => [...graph.nodes.values()].filter(node => node.show && node.agent === null).map(node => node.key);
+  assert.deepEqual(shown(), []);
+  core.syncGraph(graph, {...data, sessions: data.sessions.slice(1)});
+  assert.deepEqual(shown(), ["s0"]);
+  for (const node of graph.nodes.values()) if (node.agent !== null && node.leaving) assert.ok(node.session !== "s0" || node.show);
+  core.stepFades(graph, true);
+  core.syncGraph(graph, data);
+  assert.deepEqual(shown(), ["s0"]);
+  for (let i = 0; i < 101; i++) core.stepFades(graph);
+  assert.deepEqual(shown(), []);
+  core.syncGraph(graph, {...data, sessions: data.sessions.slice(6)});
+  assert.deepEqual(shown(), []);
+});
+
+test("a pinned node stays until it is freed", () => {
   const {graph} = settled(synthetic(35)), node = graph.nodes.get("s3");
   core.dragNode(graph, node, 400, 300);
-  core.dropNode(node);
+  core.pinNode(node);
   core.heatAll(graph, 1);
   core.settleGraph(graph, FORCES);
   assert.deepEqual([node.x, node.y], [400, 300]);
-  core.releaseNode(graph, node);
+  core.freeNode(graph, node);
   core.settleGraph(graph, FORCES);
   assert.ok(Math.hypot(node.x, node.y) < 480);
   const agent = settled(synthetic(5, {agents: 5})).graph;
   const [small] = agent.agents, parent = agent.nodes.get(small.session);
   core.dragNode(agent, small, parent.x + 90, parent.y);
-  core.dropNode(small);
+  core.pinNode(small);
   core.dragNode(agent, parent, 10, 20);
   assert.deepEqual([small.x, small.y], [100, 20]);
+});
+
+test("sessions float around their places and never wander off", () => {
+  const {graph} = settled(synthetic(35, {linked: true, agents: 35})), home = places(graph), view = core.fitView([...graph.nodes.values()], 750, 600);
+  let farthest = 0, fastest = 0, last = home;
+  for (let i = 1; i <= 60 * 600; i++) {  // ten minutes
+    core.floatGraph(graph, i / 60, 1);
+    if (i % 60 === 0) {
+      core.trailAgents(graph);
+      farthest = Math.max(farthest, moves(home, graph).at(-1));
+      fastest = Math.max(fastest, moves(last, graph).at(-1));
+      last = places(graph);
+    }
+  }
+  assert.ok(farthest > 3 && farthest < 7.2, `${farthest} px`);
+  assert.ok(fastest < 8, `${fastest} px in a second`);
+  const memory = new Map(), beside = () => {
+    const {nodes, labels} = core.graphScene(graph, view, 750, 600, measure, {}, memory), at = new Map(nodes.map(node => [node.key, node]));
+    return [...labels].map(([key, l]) => [key, l.name, l.left - at.get(key).x, l.top - at.get(key).y]);
+  };
+  beside();
+  const names = beside();
+  for (let i = 0; i < 600; i++) {
+    core.floatGraph(graph, 700 + i / 10, 1);
+    core.trailAgents(graph);
+    beside().forEach(([key, name, dx, dy], j) => {
+      const [oldKey, oldName, oldX, oldY] = names[j];
+      assert.deepEqual([key, name], [oldKey, oldName]);
+      assert.ok(Math.abs(dx - oldX) + Math.abs(dy - oldY) < 1e-6, "a caption floats with its node");
+    });
+  }
+  for (let i = 0; i < 5; i++) core.floatGraph(graph, 700, 0);  // the slider at zero
+  assert.ok(moves(home, graph).at(-1) < 1e-6, "back at the places");
+});
+
+test("partners follow a dragged node, and it comes back when it is let go", () => {
+  const sessions = ["a", "b", "c", "d"].map(id => ({id, name: id, status: "idle", contextTokens: 0, outputTokens60m: 0}));
+  const {graph} = settled({sessions, messages: [{from: "a", to: "b"}], subagents: [{id: "x", sessionId: "a", name: "x", status: "running"}]});
+  const node = graph.nodes.get("a"), partner = graph.nodes.get("b"), agent = graph.agents[0], from = {x: node.x, y: node.y};
+  const gap = () => Math.hypot(node.x - partner.x, node.y - partner.y);
+  core.trailAgents(graph);
+  for (let i = 1; i <= 60; i++) {
+    core.dragNode(graph, node, from.x + 8 * i, from.y);
+    core.stepGraph(graph, FORCES);
+    core.trailAgents(graph);
+    if (i === 30) assert.ok(core.isTrailing(graph) && agent.x < node.x + agent.dx - 5, "the subagent trails");
+  }
+  for (let i = 0; i < 60; i++) { core.dragNode(graph, node, from.x + 480, from.y); core.stepGraph(graph, FORCES); }
+  assert.ok(gap() < 330, `the partner is ${gap()} px behind`);
+  core.freeNode(graph, node);
+  core.settleGraph(graph, FORCES);
+  for (let i = 0; i < 200; i++) core.trailAgents(graph);
+  assert.ok(!node.pinned && Math.hypot(node.x, node.y) < 250, "it came back");
+  assert.ok(!core.isTrailing(graph) && Math.abs(agent.x - node.x - agent.dx) < 0.1, "the subagent caught up");
 });
 
 test("every position of the sliders gives a finite layout that comes to rest", () => {
@@ -323,11 +395,29 @@ test("hover and selection reveal hidden names; a look leaves the others in place
   }
   gaps.sort((a, b) => a - b);  // a name that lands far away gets a line to its node
   console.log(`revealed names: ${Math.round(gaps[gaps.length >> 1])} px from the node in the median, ${Math.round(gaps.at(-1))} at most`);
-  assert.ok(gaps[gaps.length >> 1] < 60 && gaps.at(-1) < 200);
+  assert.ok(gaps[gaps.length >> 1] < 160 && gaps.at(-1) < 280);  // nothing makes room for them
   assert.deepEqual([...scene({}).labels.keys()].sort(), [...before.labels.keys()].sort());
   const close = core.zoomAt(view, 375, 300, 3.5 / view.k), zoomed = core.graphScene(graph, close, 750, 600, measure);
   assert.ok(zoomed.labels.size > 0);
   assert.deepEqual(zoomed.hidden.filter(key => graph.sessions.some(node => node.key === key)), []);
+});
+
+test("hovering or selecting moves no caption that is shown", () => {
+  for (const [count, agents] of [[10, 7], [20, 4], [100, 200]]) {
+    const {graph} = settled(synthetic(count, {linked: true, agents})), view = core.fitView([...graph.nodes.values()], 750, 600), memory = new Map();
+    const scene = focus => core.graphScene(graph, view, 750, 600, measure, focus, memory);
+    scene({});
+    const before = scene({});
+    for (const node of graph.sessions) {
+      for (const focus of [{hovered: node.key}, {selected: node.key}, {}]) {
+        const now = scene(focus);
+        for (const [key, old] of before.labels) {
+          const {left, top, name, word} = now.labels.get(key) ?? {};
+          assert.deepEqual({left, top, name, word}, {left: old.left, top: old.top, name: old.name, word: old.word}, `${key} for ${JSON.stringify(focus)}`);
+        }
+      }
+    }
+  }
 });
 
 test("where only one name fits, the waiting session has it, also when the other was there first", () => {
@@ -376,7 +466,7 @@ test("100 sessions with 200 subagents stay cheap", () => {
 });
 
 test("the graph in words", () => {
-  assert.match(core.graphSummary(core.demoSnapshot(Date.now())), /^10 sessions: .*waiting.*7 subagents.*Most messages: /);
+  assert.match(core.graphSummary(core.demoSnapshot(Date.now())), /^1[01] sessions: .*waiting.*7 subagents.*Most messages: /);
   assert.match(core.graphSummary({sessions: [], subagents: [], messages: []}), /No sessions/);
 });
 
