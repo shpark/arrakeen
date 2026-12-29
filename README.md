@@ -36,11 +36,12 @@ Arrakeen is unofficial and not affiliated with Anthropic, OpenAI or Google. The 
 In this folder:
 
     python3 arrakeen.py serve       # runs until Ctrl+C; port 8787, or: serve --port N
-    python3 arrakeen.py url         # in a second terminal: prints the address to open
+    python3 arrakeen.py open        # in a second terminal: opens the page in the browser
+    python3 arrakeen.py url         # or prints the address, to open it yourself
     python3 arrakeen.py snapshot    # prints the data once as JSON, without a server
 
 The address contains the access token, so treat it like a password. The page keeps the token for that tab
-only; open the address again in a new tab.
+only: for a new tab, run `open` again. `open` uses `$BROWSER` if it is set, then the default browser.
 
 - **State folder**: `~/.local/state/arrakeen` (or `$XDG_STATE_HOME/arrakeen`) holds the token, the port and
   the notices. `ARRAKEEN_STATE_DIR` chooses another folder; set it for all commands, `notices.py` included.
@@ -57,12 +58,19 @@ only; open the address again in a new tab.
 **Demo.** Visit [arrakeen-demo.pages.dev](https://arrakeen-demo.pages.dev), or open `index.html#demo` as a file, or `http://127.0.0.1:8787/#demo`. It shows invented data and makes
 no API request.
 
-**From another computer.** Use an SSH tunnel with the *same* port number on both ends:
+**From another computer.** Arrakeen has to run on `desk`, and this folder has to be on the computer where you sit.
+There, with any name that `ssh` knows, such as one of your Tailscale network:
 
-    ssh -N -L 8787:127.0.0.1:8787 user@host
+    python3 arrakeen.py open desk          # opens the page of desk in the browser here
+    python3 arrakeen.py open desk --end    # ends the connection, which stays until then
 
-Then open the address that `url` prints on the remote machine. With different numbers the server answers 403,
-because it checks the `Host` header.
+It carries the port over SSH, with the *same* number on both ends. If that port is taken here, for example by an
+Arrakeen of this computer, start the other one with `serve --port N`. By hand, or without this folder:
+
+    ssh -N -L 8787:127.0.0.1:8787 user@desk
+
+Then open the address that `url` prints on `desk`. With different numbers the server answers 403, because it checks
+the `Host` header.
 
 **From your phone.** With [Tailscale](https://tailscale.com) on both devices, let it pass the page on inside your own
 network. Arrakeen itself still listens on 127.0.0.1 only. `desk` stands for the Tailscale name of the computer:
@@ -76,11 +84,13 @@ Scan the code with the phone. It contains the token, so show it to nobody. `sudo
 If you trust every device and program that can reach the server, `serve --no-token` leaves the token out. Then
 `http://desk:8787` is the whole address.
 
-**From Claude Code.** The skill in `skills/arrakeen-start` lets a session start Arrakeen and help when the page is
-empty, without seeing the token. Install it from this folder, and run this again after moving the folder:
+**From Claude Code.** Two skills let a session help without seeing the token: `/arrakeen-start` starts the server, and
+`/arrakeen-attach` opens the page in your browser, `/arrakeen-attach desk` that of another computer. Install them from this folder, and run this again after moving it:
 
-    mkdir -p ~/.claude/skills/arrakeen-start
-    sed "s#/path/to/arrakeen#$PWD#" skills/arrakeen-start/SKILL.md > ~/.claude/skills/arrakeen-start/SKILL.md
+    for skill in arrakeen-start arrakeen-attach; do
+      mkdir -p ~/.claude/skills/$skill
+      sed "s#/path/to/arrakeen#$PWD#" skills/$skill/SKILL.md > ~/.claude/skills/$skill/SKILL.md
+    done
 
 ## Shortcuts
 
@@ -126,6 +136,7 @@ Run it again after moving the folder.
   unless you start it with `--no-token`.
 - The token is in a file only you can read (mode 0600), and never in logs or command arguments. It reaches the page
   after the `#` of the address, which browsers do not send, and the page then removes it from the address bar.
+  `open` gives the browser a link that works once and for a minute, and the server answers it with that address.
 - The page loads nothing from elsewhere and has a content security policy with a new nonce per response.
   Transcript text is shown only as text, and only https links are clickable.
 - It never writes to the folders of the three programs, never opens their credential files, and cannot control or

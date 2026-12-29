@@ -12,7 +12,7 @@ import time
 if sys.version_info < (3, 11):
     sys.exit("Arrakeen needs Python 3.11 or newer.")
 
-from arrakeen_app import state
+from arrakeen_app import opener, state
 from arrakeen_app.collector import Collector
 from arrakeen_app.server import Hub, Server
 
@@ -40,7 +40,8 @@ def cmd_serve(args):
     port_file = state.PortFile(folder)
     hub = Hub(new_collector(args))
     try:
-        server = Server(args.port, None if args.no_token else token, hub, allow_hosts=args.allow_host)
+        server = Server(args.port, None if args.no_token else token, hub, allow_hosts=args.allow_host,
+                        folder=folder)
     except OSError as error:
         if error.errno == errno.EADDRINUSE:
             sys.exit(f"Port {args.port} is already in use. Choose another one: serve --port N")
@@ -49,7 +50,7 @@ def cmd_serve(args):
     hub.start()
     print(f"Arrakeen is running on 127.0.0.1:{server.port}. Stop it with Ctrl+C.\n"
           + ("Everyone who can reach it can read it: it asks for no token." if args.no_token
-             else "For the address to open, run: python3 arrakeen.py url"), flush=True)
+             else "To open the page, run: python3 arrakeen.py open"), flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -58,6 +59,21 @@ def cmd_serve(args):
         hub.close()
         server.server_close()
         port_file.close()
+
+
+def cmd_open(args):
+    folder = state_folder(args)
+    if args.end:
+        if not args.host:
+            sys.exit("Say which connection to end: open HOST --end")
+        ended = opener.Connection(folder, args.host).end()
+        print(f"The connection to {args.host} has ended." if ended else f"There is no connection to {args.host}.")
+    elif args.host:
+        command = opener.open_remote(folder, args.host, args.wait)
+        print(f"The page of {args.host} is open in the browser that {command} uses.\nThe connection stays. "
+              f"To end it: python3 arrakeen.py open {args.host} --end")
+    else:
+        print(f"The page is open in the browser that {opener.open_local(folder, args.wait)} uses.")
 
 
 def cmd_url(args):
@@ -102,6 +118,13 @@ def main():
     serve.add_argument("--no-token", action="store_true",
                        help="ask for no token: everyone who can reach the server can read it")
     serve.set_defaults(run=cmd_serve)
+    show = commands.add_parser("open", help="open the page in the browser of this computer")
+    show.add_argument("host", nargs="?", type=opener.host_name, metavar="HOST",
+                      help="show the Arrakeen of this other computer, over SSH")
+    show.add_argument("--end", action="store_true", help="end the connection to HOST")
+    show.add_argument("--wait", type=float, default=20, metavar="SECONDS",
+                      help="for the browser to ask for the page; default: %(default)s")
+    show.set_defaults(run=cmd_open)
     url = commands.add_parser("url", help="print the address to open, with the access token")
     url.add_argument("--host", type=host_name, metavar="NAME:PORT",
                      help="for another device: the name given to serve --allow-host")

@@ -8,7 +8,11 @@ token, and what still protects you without it.
 The token is a long random password that Arrakeen makes for itself. There is no user name and no login form: whoever
 has the token can read the dashboard and mark notices as done. Nobody can control a session with it.
 
-You never type it. It is part of the address that this command prints:
+You never type it. This command opens the page in your browser, with the token:
+
+    python3 arrakeen.py open
+
+And this one prints the address, to open it yourself:
 
     $ python3 arrakeen.py url
     http://127.0.0.1:8787/#token=Zk3…
@@ -29,7 +33,16 @@ Grey: the token. It reaches Arrakeen only when the page asks for data.
    answer is error 401 and no data.
 
 So if the page is empty, it usually has no token. The token belongs to one tab: a new tab with just
-`http://127.0.0.1:8787` does not have it. Open the whole address from `url` again.
+`http://127.0.0.1:8787` does not have it. Run `open` again, or open the whole address from `url`.
+
+**How `open` hands over the token.** Everyone who uses the computer can see the arguments of a running command, so `open`
+does not give the browser the token. It gives it a link with a random code, `http://127.0.0.1:8787/open/f7Q…`. The code is
+in a file only you can read. The server accepts it once, within a minute, and sends the browser on to the address with
+the token. After that the link leads to the page without a token.
+
+`open desk` does the same for the Arrakeen on another computer. It makes one SSH connection with your own SSH settings,
+gets a link from there, and checks that the port here leads there before it starts the browser. The connection stays
+open for the page. While it does, programs on this computer can reach that Arrakeen, and still need the token.
 
 **A new token:** stop the server, delete the file `token`, start again. Old addresses then stop working.
 

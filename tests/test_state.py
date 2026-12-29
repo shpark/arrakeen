@@ -11,7 +11,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from arrakeen_app.state import PortFile, StateError, load_token, running_port, state_dir
+from arrakeen_app.state import (LINK_LIFETIME, PortFile, StateError, link_waits, load_token, new_link,
+                                running_port, state_dir, use_link)
 
 
 def mode(path):
@@ -175,6 +176,27 @@ class PortFileTest(StateCase):
         os.mkfifo(folder / "port", 0o600)
         with self.assertRaisesRegex(StateError, "not a regular file"):
             running_port(folder)
+
+
+class LinkTest(StateCase):
+    def test_counts_once_and_only_the_newest(self):
+        folder = self.dir()
+        self.assertFalse(link_waits(folder))
+        old, new = new_link(folder), new_link(folder)
+        self.assertEqual([p.name for p in folder.iterdir()], ["link"])
+        self.assertEqual(mode(folder / "link"), 0o600)
+        self.assertFalse(use_link(folder, old))
+        self.assertTrue(link_waits(folder))
+        self.assertTrue(use_link(folder, new))
+        self.assertFalse(link_waits(folder))
+        self.assertFalse(use_link(folder, new))
+
+    def test_ends_after_a_minute(self):
+        folder = self.dir()
+        code = new_link(folder)
+        made = (folder / "link").stat().st_mtime
+        os.utime(folder / "link", (made, made - LINK_LIFETIME - 1))
+        self.assertFalse(use_link(folder, code))
 
 
 class UrlCommandTest(StateCase):

@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 from arrakeen_app.notices import Store
 from arrakeen_app.server import Hub, Server
+from arrakeen_app.state import new_link
 from test_collector import MINUTE, NOW, CollectorCase, assistant, user
 
 TOKEN = "test-token-" + "x" * 32
@@ -242,6 +243,43 @@ class RuleTest(ServerCase):
     def test_token_in_the_query_is_ignored(self):
         for name in ("token", "access_token", "authorization"):
             self.assertEqual(self.get(f"/api/snapshot?{name}={TOKEN}", auth=None).status, 401)
+
+    def test_one_time_link(self):
+        self.serve(folder=self.dir.parent / "state")
+        with_token = f"/#token={TOKEN}"
+
+        def location(path, status=302, **options):
+            answer = self.get(path, auth=None, **options)
+            self.assertEqual((answer.status, answer.body), (status, b"") if status == 302 else (status, answer.body))
+            self.assertEqual(answer.headers, answer.headers | SECURITY_HEADERS)
+            self.assertNotIn(TOKEN.encode(), answer.body)
+            return answer.headers.get("location")
+
+        self.assertEqual(location("/open/x"), "/")  # before there is any link
+        code = new_link(self.state)
+        for wrong in ("", code[:-1], code + "x", code.swapcase(), "\xff", "../link"):
+            self.assertEqual(location(f"/open/{wrong}"), "/")
+        self.assertIsNone(location(f"/open/{code}", 403, host=["evil.example"]))
+        self.assertIsNone(location(f"/open/{code}", 405, method="HEAD"))
+        self.assertIsNone(location(f"/open/{code}", 405, method="POST"))
+        self.assertEqual(location(f"/open/{code}"), with_token)  # none of these used it up
+        self.assertEqual(location(f"/open/{code}"), "/")  # but now it is
+
+        self.server.token = None  # serve --no-token
+        self.assertEqual(location(f"/open/{new_link(self.state)}"), "/")
+        self.assertFalse((self.state / "link").exists())
+        self.assertEqual(self.log.getvalue(), "")
+
+    def test_link_works_for_one_of_many(self):
+        self.serve(folder=self.dir.parent / "state")
+        code, places = new_link(self.state), []
+        threads = [threading.Thread(target=lambda: places.append(
+            self.get(f"/open/{code}", auth=None).headers["location"])) for _ in range(12)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(10)
+        self.assertEqual(sorted(places), sorted(["/"] * 11 + [f"/#token={TOKEN}"]))
 
     def test_methods(self):
         for method in ("POST", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE", "CONNECT", "HEAD",
@@ -666,7 +704,7 @@ class CommandTest(CollectorCase):
             server.send_signal(signal.SIGINT)
             out, err = server.communicate(timeout=10)
         self.assertEqual((server.returncode, err), (0, ""))
-        self.assertIn("arrakeen.py url", started)
+        self.assertIn("arrakeen.py open", started)
         self.assertNotIn(token, started + out + command_line)
 
     def test_port_taken(self):

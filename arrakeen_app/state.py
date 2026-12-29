@@ -2,6 +2,7 @@
 
 import errno
 import fcntl
+import hmac
 import os
 import re
 import secrets
@@ -99,6 +100,43 @@ def _read_token(path):
     if not re.fullmatch(rb"[A-Za-z0-9_-]{43}", content):
         raise StateError(f"The token file {path} is damaged. {fix}")
     return content.decode()
+
+
+# ---------- one-time link ----------
+
+LINK_LIFETIME = 60  # seconds
+
+
+def new_link(folder):
+    """A code that opens the page once, so that the token itself stays out of command arguments.
+    Only the newest one counts."""
+    code = secrets.token_urlsafe(32)
+    try:
+        fd, temporary = tempfile.mkstemp(prefix=".link-", dir=folder)  # with mode 0600
+        with open(fd, "w") as f:
+            f.write(code)
+        os.replace(temporary, Path(folder) / "link")
+    except OSError as error:
+        raise StateError(f"Cannot write to the state folder {folder}: {error.strerror}") from None
+    return code
+
+
+def use_link(folder, code):
+    """Whether this is the code of new_link(). True only once, and only for a minute."""
+    path = Path(folder) / "link"
+    try:
+        right = hmac.compare_digest(path.read_bytes(), code.encode())
+        if not right or abs(time.time() - path.stat().st_mtime) > LINK_LIFETIME:
+            return False
+        path.unlink()  # fails for all but one of several requests at the same time
+        return True
+    except OSError:
+        return False
+
+
+def link_waits(folder):
+    """Whether the newest code is still unused."""
+    return (Path(folder) / "link").exists()
 
 
 # ---------- port of the running server ----------

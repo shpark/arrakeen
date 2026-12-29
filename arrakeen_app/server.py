@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from arrakeen_app import notices
+from arrakeen_app.state import use_link
 
 INDEX = Path(__file__).resolve().parent.parent / "index.html"
 FONTS = ("funnel-display", "funnel-sans", "geist-mono", "pretendard")  # the only other files that are served
@@ -164,11 +165,12 @@ class Server(ThreadingHTTPServer):
     request_queue_size = 32
 
     def __init__(self, port, token, hub, heartbeat=5.0, request_timeout=10.0,
-                 max_connections=64, store=None, allow_hosts=()):
+                 max_connections=64, store=None, allow_hosts=(), folder=None):
         self.max_connections = max_connections
         self._deadlines = {}  # open connection -> when its request must have arrived
         self._lock = threading.Lock()
         self.token = token
+        self.folder = folder  # where the one-time links are
         self.hub = hub
         self.store = store or notices.Store(notices.default_folder(), report=log)
         self.feed = NoticeFeed(self.store)
@@ -240,7 +242,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             path = self.path.partition("?")[0]
             refusal = self.refusal(path)
-            methods = ROUTES.get(path, {})
+            methods = methods_of(path)
             if refusal:
                 self.send_error(refusal)
             elif self.command in methods:
@@ -311,8 +313,7 @@ class Handler(BaseHTTPRequestHandler):
         if code == 401:
             headers["WWW-Authenticate"] = "Bearer"
         elif code == 405:
-            methods = ROUTES.get(self.path.partition("?")[0], {"GET": None})
-            headers["Allow"] = ", ".join(methods)
+            headers["Allow"] = ", ".join(methods_of(self.path.partition("?")[0]) or ["GET"])
         self.answer_json(code, json.dumps({"error": phrase}).encode(), headers)
 
     def log_message(self, *args):
@@ -327,6 +328,13 @@ class Handler(BaseHTTPRequestHandler):
             page = page.replace('<html lang="en">', '<html lang="en" data-open>', 1)
         self.answer(200, "text/html; charset=utf-8", page.encode(),
                     {"Content-Security-Policy": CSP.format(nonce)})
+
+    def get_link(self):
+        """The one-time link of `arrakeen.py open` leads to the page with the token, any other to the page without."""
+        code = self.path.partition("?")[0].removeprefix("/open/")
+        right = self.server.folder is not None and use_link(self.server.folder, code)
+        self.answer(302, "text/plain", b"", {
+            "Location": f"/#token={self.server.token}" if right and self.server.token else "/"})
 
     def get_font(self):
         name = self.path.partition("?")[0].lstrip("/")  # one of the exact paths in ROUTES
@@ -436,4 +444,10 @@ ROUTES = {
     "/api/notices/action": {"POST": Handler.post_notice_action},
     **{f"/fonts/{name}.woff2": {"GET": Handler.get_font} for name in FONTS},
 }
+
+
+def methods_of(path):
+    return {"GET": Handler.get_link} if path.startswith("/open/") else ROUTES.get(path, {})
+
+
 NOTICE_ERRORS = {"refused": 400, "unknown": 404, "conflict": 409, "unavailable": 503}
