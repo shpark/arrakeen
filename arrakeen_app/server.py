@@ -259,6 +259,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def refusal(self, path):
         """The status code that refuses this request, or None."""
+        if len(self.requestline.split()) == 2:
+            return 400  # HTTP/0.9 has no headers, so no Host to check
         if self.headers.defects:
             return 400  # the parser stops at a malformed line, so a second Host could hide there
         hosts = self.headers.get_all("Host", [])

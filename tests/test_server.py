@@ -280,7 +280,7 @@ class RuleTest(ServerCase):
             431: self.raw(self.request_bytes("/", extra=[f"X-{i}: 1" for i in range(120)])),
         }
         all_answers = [*answers.items(), (200, self.get("/api/snapshot")),
-                       (200, self.raw(f"GET /\r\n{host}\r\n\r\n".encode()))]  # HTTP/0.9
+                       (400, self.raw(f"GET /\r\n{host}\r\n\r\n".encode()))]  # HTTP/0.9
         for status, answer in all_answers:
             with self.subTest(status=status):
                 self.assertEqual(answer.status, status)
