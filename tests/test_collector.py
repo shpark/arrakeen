@@ -11,6 +11,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
+import arrakeen
 from arrakeen_app.collector import Collector
 from test_machine import FakeProc
 
@@ -69,6 +70,10 @@ class CollectorCase(unittest.TestCase):
         (self.dir / "sessions").mkdir(parents=True)
         (self.dir / "projects").mkdir()
         (Path(folder.name) / "proc").mkdir()
+        # Commands started by a test must not find the real sessions of the other programs.
+        home = mock.patch.dict(os.environ, HOME=folder.name, CODEX_HOME=f"{folder.name}/codex")
+        home.start()
+        self.addCleanup(home.stop)
         self.proc = FakeProc(Path(folder.name) / "proc")
         self.time = NOW
         self.collector = Collector(self.dir, self.proc.root, now=lambda: self.time / 1000)
@@ -134,15 +139,17 @@ class SessionTest(CollectorCase):
         self.live()
         snap = self.snap()
         self.assertEqual(set(snap), {
-            "v", "generatedAt", "claudeVersions", "machine", "sessions", "subagents", "messages",
-            "activity", "warnings"})
+            "v", "generatedAt", "claudeVersions", "versions", "machine", "sessions", "subagents",
+            "messages", "activity", "warnings"})
         self.assertEqual((snap["v"], snap["generatedAt"], snap["claudeVersions"]),
                          (1, NOW, ["2.1.0"]))
+        self.assertEqual(snap["versions"], {"claude": ["2.1.0"]})
         session = snap["sessions"][0]
         self.assertEqual(set(session), {
-            "id", "pid", "name", "kind", "status", "statusDetail", "statusSince", "model", "cwd",
+            "id", "program", "pid", "name", "kind", "status", "statusDetail", "statusSince", "model", "cwd",
             "contextTokens", "outputTokens60m", "tool", "lastPrompt", "lastReply", "prs", "cpuPct",
             "memBytes", "startedAt", "lastActivityAt", "version"})
+        self.assertEqual(session["program"], "claude")
         self.assertEqual((session["model"], session["outputTokens60m"]), (None, 0))
         self.assertGreater(session["memBytes"], 0)
         self.assertEqual(snap["activity"], {"one": {"bars": [], "tools": [], "agents": []}})
@@ -693,7 +700,8 @@ class SafetyTest(CollectorCase):
         self.assertEqual(self.session()["status"], "working")
 
     def test_missing_folders(self):
-        collector = Collector(self.dir / "nothing", self.dir / "no-proc", now=lambda: NOW / 1000)
+        collector = Collector(self.dir / "nothing", self.dir / "no-proc", now=lambda: NOW / 1000,
+                              codex_dir=self.dir / "nothing", agy_dir=self.dir / "nothing")
         snap = collector.snapshot()
         self.assertEqual(snap["sessions"], [])
         self.assertIsNone(snap["machine"]["cpuPct"])
@@ -725,6 +733,156 @@ class SafetyTest(CollectorCase):
                               "--claude-dir", str(self.dir), "snapshot"],
                              capture_output=True, text=True, timeout=20, check=True)
         self.assertEqual(json.loads(out.stdout)["v"], 1)
+
+
+class FakeReader:
+    """Stands in for the reader of another program."""
+
+    def __init__(self, *sessions, subagents=(), activity=None):
+        self.found = {"sessions": list(sessions), "subagents": list(subagents),
+                      "activity": activity or {}}
+        self.asked = []
+
+    def read(self, now):
+        self.asked.append(now)
+        if isinstance(self.found, Exception):
+            raise self.found
+        return self.found
+
+
+def other(session_id, program="codex", **extra):
+    empty = dict.fromkeys((
+        "pid", "name", "kind", "statusDetail", "statusSince", "model", "cwd", "contextTokens",
+        "outputTokens60m", "tool", "lastPrompt", "lastReply", "cpuPct", "memBytes", "startedAt",
+        "lastActivityAt", "version"))
+    return {**empty, "id": session_id, "program": program, "status": "idle", "prs": [], **extra}
+
+
+def subagent(agent_id, session_id, **extra):
+    return {"id": agent_id, "sessionId": session_id, "name": None, "type": None, "workflow": None,
+            "status": "running", "startedAt": NOW - 9, "lastActivityAt": NOW, **extra}
+
+
+class ProgramTest(CollectorCase):
+    def test_programs_are_read_only_with_a_folder(self):
+        self.assertEqual(self.collector.readers, {})
+        with mock.patch("arrakeen_app.collector.CodexReader") as codex:
+            collector = Collector(self.dir, self.proc.root, codex_dir="/c")
+        self.assertEqual(collector.readers, {"codex": codex.return_value})
+        codex.assert_called_once_with("/c", collector.machine, collector._warn)
+        with mock.patch("arrakeen_app.collector.AgyReader") as agy:
+            collector = Collector(self.dir, self.proc.root, agy_dir="/a")
+        self.assertEqual(collector.readers, {"agy": agy.return_value})
+        agy.assert_called_once_with("/a", collector.machine, collector._warn)
+
+    def test_folders_on_the_command_line(self):
+        home = os.environ["HOME"]
+        agy = f"{home}/.gemini/antigravity-cli"
+        cases = [([], {}, f"{home}/.codex", agy), ([], {"CODEX_HOME": "/env"}, "/env", agy),
+                 (["--codex-dir", "/c", "--agy-dir", "/a"], {"CODEX_HOME": "/env"}, "/c", "/a")]
+        for options, env, codex_dir, agy_dir in cases:
+            with (self.subTest(options=options, **env),
+                  mock.patch.dict(os.environ, {"CODEX_HOME": "", **env}),
+                  mock.patch.object(sys, "argv", ["arrakeen.py", *options, "snapshot"]),
+                  mock.patch.object(arrakeen, "Collector", side_effect=SystemExit) as made):
+                self.assertRaises(SystemExit, arrakeen.main)
+                self.assertEqual(made.call_args.kwargs,
+                                 {"codex_dir": codex_dir, "agy_dir": agy_dir})
+
+    def test_results_are_merged_in_order(self):
+        self.live("early", 101, startedAt=NOW - 3 * HOUR)
+        self.live("late", 102, startedAt=NOW - HOUR)
+        self.write("gone.jsonl", user(NOW - 50))
+        self.write("late/subagents/agent-a1.jsonl", assistant(NOW - 5, "m2"))
+        self.json("projects/demo/late/subagents/agent-a1.meta.json", {})
+        alone = self.snap()
+        lane = {"bars": [[NOW - 9, NOW]], "agents": [[NOW - 9, NOW]],
+                "tools": [{"name": "shell", "start": NOW - MINUTE, "end": NOW}]}
+        codex = self.collector.readers["codex"] = FakeReader(
+            other("c-ended", status="ended", startedAt=NOW - 5, version="0.10.0"),
+            other("c-new", status="working", startedAt=NOW - 2 * HOUR, version="0.9.0"),
+            other("c-old", version="0.10.0"),
+            subagents=[subagent("s1", "c-new")], activity={"c-new": lane})
+        self.collector.readers["agy"] = FakeReader(other("a-one", "agy", startedAt=NOW))
+        snap = self.snap()
+        self.assertEqual([(s["id"], s["program"]) for s in snap["sessions"]], [
+            ("a-one", "agy"), ("late", "claude"), ("c-new", "codex"), ("early", "claude"),
+            ("c-old", "codex"), ("c-ended", "codex"), ("gone", "claude")])
+        self.assertEqual([(a["id"], a["sessionId"]) for a in snap["subagents"]],
+                         [("s1", "c-new"), ("a1", "late")])
+        self.assertEqual(snap["activity"]["c-new"], lane)
+        self.assertEqual(snap["activity"]["c-old"], {"bars": [], "tools": [], "agents": []})
+        self.assertEqual(set(snap["activity"]), {s["id"] for s in snap["sessions"]})
+        self.assertEqual(snap["versions"], {"claude": ["2.1.0"], "codex": ["0.9.0", "0.10.0"]})
+        self.assertEqual((snap["claudeVersions"], snap["warnings"]), (["2.1.0"], []))
+        self.assertEqual(codex.asked, [NOW])
+        # The Claude part is the same as without the others.
+        self.assertEqual([s for s in snap["sessions"] if s["program"] == "claude"],
+                         alone["sessions"])
+        self.assertEqual({i: snap["activity"][i] for i in alone["activity"]}, alone["activity"])
+
+    def test_names_of_other_programs_do_not_receive_messages(self):
+        self.live("one", 101)
+        self.write("one.jsonl", assistant(NOW - 9, tool=("s1", "SendMessage", {
+            "to": "shared-name", "message": "hi"})), result(NOW - 8, "s1", {"msg_id": "x"}))
+        self.collector.readers["codex"] = FakeReader(other("c-one", name="shared-name"))
+        self.assertEqual([(m["from"], m["to"]) for m in self.snap()["messages"]], [("one", None)])
+
+    def test_a_reader_that_fails_costs_one_warning(self):
+        self.live()
+        codex = self.collector.readers["codex"] = FakeReader()
+        self.collector.readers["agy"] = FakeReader(other("a-one", "agy"))
+        good = {"sessions": [other("c-one")], "subagents": [], "activity": {}}
+        for found in (ValueError("SECRETWORD"), None, {}, {**good, "activity": None},
+                      {**good, "sessions": [other("c-one"), {"id": "c-two"}]},
+                      {**good, "subagents": [{"id": "s1"}]}):
+            with self.subTest(found=found):
+                codex.found = found
+                snap = self.snap()
+                self.assertEqual({s["id"] for s in snap["sessions"]}, {"one", "a-one"})
+                self.assertEqual(set(snap["activity"]), {"one", "a-one"})
+                self.assertEqual(len(snap["warnings"]), 1)
+                self.assertIn("codex", snap["warnings"][0])
+                self.assertNotIn("SECRETWORD", json.dumps(snap))
+        codex.found = good
+        snap = self.snap()
+        self.assertEqual((len(snap["sessions"]), snap["warnings"]), (3, []))
+
+    def test_warnings_of_a_reader_last_one_refresh(self):
+        def read(now):
+            reader.warn("odd")
+            return FakeReader().found
+        self.collector = Collector(self.dir, self.proc.root, codex_dir=self.dir / "nothing")
+        reader = self.collector.readers["codex"]
+        with mock.patch.object(reader, "read", read):
+            self.snap()
+            self.assertEqual(self.snap()["warnings"], ["odd"])
+        self.assertEqual(self.snap()["warnings"], [])
+
+    def test_without_a_claude_folder(self):
+        missing = "the sessions folder could not be read (FileNotFoundError)"
+        codex = self.dir.parent / "codex"
+        for there, warnings in ((False, [missing]), (True, [])):
+            if there:
+                codex.mkdir()
+            collector = Collector(self.dir / "typo", self.proc.root, codex_dir=codex)
+            self.assertEqual(collector.snapshot()["warnings"], warnings)
+        (self.dir / "sessions").rmdir()
+        self.assertEqual(Collector(self.dir, self.proc.root, codex_dir=codex)
+                         .snapshot()["warnings"], [missing])
+
+    def test_one_id_in_two_programs(self):
+        self.live()
+        self.collector.readers["codex"] = FakeReader(
+            other("one"), other("two", name="first"), other("two", name="second"),
+            subagents=[subagent("s1", "one"), subagent("s2", "two")],
+            activity={"one": {"bars": [[1, 2]]}})
+        snap = self.snap()
+        self.assertEqual([(s["id"], s["program"], s["name"]) for s in snap["sessions"]],
+                         [("one", "claude", "name-one"), ("two", "codex", "first")])
+        self.assertEqual([a["id"] for a in snap["subagents"]], ["s2"])
+        self.assertEqual(snap["activity"]["one"]["bars"], [])
+        self.assertEqual(len(snap["warnings"]), 1)
 
 
 if __name__ == "__main__":

@@ -3,8 +3,6 @@
 Arrakeen shows what you and your agents wrote to each other, so it matters who can read it. This page explains the
 token, and what still protects you without it.
 
-The options `--allow-host`, `--no-token` and `url --host` come with the next update.
-
 ## The token in short
 
 The token is a long random password that Arrakeen makes for itself. There is no user name and no login form: whoever

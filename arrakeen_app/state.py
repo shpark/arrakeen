@@ -17,8 +17,9 @@ class StateError(Exception):
     """A problem the user can fix. The message never contains the token."""
 
 
-def state_dir(claude_dir, env=os.environ):
-    """Find the state folder, create it if needed, and check that it is private."""
+def state_dir(claude_dir, env=os.environ, others=()):
+    """Find the state folder, create it if needed, and check that it is private.
+    others: more folders of the programs that Arrakeen only reads."""
     if env.get("ARRAKEEN_STATE_DIR"):
         folder = Path(env["ARRAKEEN_STATE_DIR"])
     elif os.path.isabs(env.get("XDG_STATE_HOME", "")):  # the XDG rules ignore relative paths
@@ -27,10 +28,11 @@ def state_dir(claude_dir, env=os.environ):
         folder = Path.home() / ".local/state/arrakeen"
 
     folder = Path(os.path.realpath(folder))
-    for claude in (claude_dir, Path.home() / ".claude"):
-        if folder.is_relative_to(os.path.realpath(claude)):
-            raise StateError(f"The state folder {folder} is inside the Claude folder. "
-                             "Set ARRAKEEN_STATE_DIR to another place.")
+    usual = [Path.home() / name for name in (".claude", ".codex", ".gemini")]
+    for program in (claude_dir, *others, *filter(None, [env.get("CODEX_HOME")]), *usual):
+        if folder.is_relative_to(os.path.realpath(program)):
+            raise StateError(f"The state folder {folder} is inside the folder of Claude Code, "
+                             "Codex or agy. Set ARRAKEEN_STATE_DIR to another place.")
     try:
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         st = folder.stat()

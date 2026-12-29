@@ -97,6 +97,11 @@ class TailTest(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             self.read(Tail(self.path))
 
+    def test_a_pipe_is_not_opened(self):
+        os.mkfifo(self.path)
+        with self.assertRaises(OSError):  # it would hang
+            self.read(Tail(self.path))
+
     def test_unwanted_types_are_not_parsed(self):
         self.append(b'{"type":"big",not json at all' + b"x" * 200 + b"\n"
                     + line(type="small", n=1) + line(other=1, type="big", n=2) + b'{"type":"big"}\n')

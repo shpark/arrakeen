@@ -1,28 +1,32 @@
 <h1 align="center"><img src="docs/logo.svg" height="30" alt=""> Arrakeen</h1>
 
-<p align="center">A local, read-only dashboard for Claude Code sessions.</p>
+<p align="center">A local, read-only dashboard for Claude Code, Codex and Antigravity (agy) sessions.</p>
 
 <p align="center"><a href="https://arrakeen-demo.pages.dev"><b>Live demo</b></a></p>
 
 [![The dashboard with invented demo data](docs/screenshot.png)](https://arrakeen-demo.pages.dev)
 
-Arrakeen is unofficial and not affiliated with Anthropic. The name is a nod to the capital in Dune.
+Arrakeen is unofficial and not affiliated with Anthropic, OpenAI or Google. The name is a nod to the capital in Dune.
 
 ## What it shows
 
-- **Sessions**: running ones, and those that ended but were active in the last 24 hours. Each has a status,
-  folder, model, running tool, context tokens, output tokens of the last 60 minutes, last prompt and reply,
-  pull requests, CPU and memory.
+- **Sessions** of Claude Code, Codex CLI and Antigravity CLI (agy) together: running ones, and those that ended
+  but were active in the last 24 hours. Each has a status, folder, model, running tool, context tokens, output
+  tokens of the last 60 minutes, last prompt and reply, pull requests, CPU and memory. What a program does not
+  tell is shown as "–".
+- **Programs**: a mark on every session says which program it runs in. With more than one, buttons show only some
+  of them, on the whole page.
 - **Graph**: sessions, their subagents, and the messages between sessions. It floats; drag a session and
   its partners follow. Hold Shift while letting go to pin it.
 - **Activity**: turns, work of subagents, and tool calls of 30 seconds or longer, over the last 24 hours.
-- **Messages** between sessions in the last 24 hours.
+- **Messages** between sessions in the last 24 hours. Only Claude Code sessions send them.
 - **Notices** that sessions leave for you, to mark as done or snooze.
 - **Machine**: CPU, load, memory and disks.
 
 ## Requirements
 
 - Linux with `/proc`.
+- At least one of Claude Code, Codex CLI 0.147 or newer, and Antigravity CLI (agy).
 - Python 3.13 (used in development) or 3.11 (the test suite passes there too). Older versions are refused.
   Nothing to install.
 - A modern browser. Tested, headless only: Chrome for Testing 151, Firefox 140 ESR and Playwright's Firefox 153.
@@ -41,7 +45,14 @@ only; open the address again in a new tab.
 - **State folder**: `~/.local/state/arrakeen` (or `$XDG_STATE_HOME/arrakeen`) holds the token, the port and
   the notices. `ARRAKEEN_STATE_DIR` chooses another folder; set it for all commands, `notices.py` included.
 - **New token**: stop the server, delete the file `token` in the state folder, start again.
-- **Claude folder**: `~/.claude`, or `CLAUDE_CONFIG_DIR`, or `python3 arrakeen.py --claude-dir DIR serve`.
+- **Folders of the programs**: a program without its folder is left out. The options go before the command:
+  `python3 arrakeen.py --codex-dir DIR serve`.
+
+  | Program | Folder | Variable | Option |
+  | --- | --- | --- | --- |
+  | Claude Code | `~/.claude` | `CLAUDE_CONFIG_DIR` | `--claude-dir` |
+  | Codex | `~/.codex` | `CODEX_HOME` | `--codex-dir` |
+  | agy | `~/.gemini/antigravity-cli` | | `--agy-dir` |
 
 **Demo.** Visit [arrakeen-demo.pages.dev](https://arrakeen-demo.pages.dev), or open `index.html#demo` as a file, or `http://127.0.0.1:8787/#demo`. It shows invented data and makes
 no API request.
@@ -52,6 +63,18 @@ no API request.
 
 Then open the address that `url` prints on the remote machine. With different numbers the server answers 403,
 because it checks the `Host` header.
+
+**From your phone.** With [Tailscale](https://tailscale.com) on both devices, let it pass the page on inside your own
+network. Arrakeen itself still listens on 127.0.0.1 only. `desk` stands for the Tailscale name of the computer:
+
+    sudo tailscale serve --bg --http=8787 127.0.0.1:8787
+    python3 arrakeen.py serve --allow-host desk:8787
+    python3 arrakeen.py url --host desk:8787 | qrencode -t ansiutf8
+
+Scan the code with the phone. It contains the token, so show it to nobody. `sudo tailscale serve --http=8787 off` ends it.
+
+If you trust every device and program that can reach the server, `serve --no-token` leaves the token out. Then
+`http://desk:8787` is the whole address.
 
 **From Claude Code.** The skill in `skills/arrakeen-start` lets a session start Arrakeen and help when the page is
 empty, without seeing the token. Install it from this folder, and run this again after moving the folder:
@@ -99,12 +122,14 @@ Run it again after moving the folder.
 
 [docs/ACCESS.md](docs/ACCESS.md) explains the token and who can open the page.
 
-- The server listens on 127.0.0.1 only. It checks `Host` and `Origin`, and every `/api/*` request needs the token.
+- The server listens on 127.0.0.1 only. It checks `Host` and `Origin`, and every `/api/*` request needs the token,
+  unless you start it with `--no-token`.
 - The token is in a file only you can read (mode 0600), and never in logs or command arguments. It reaches the page
   after the `#` of the address, which browsers do not send, and the page then removes it from the address bar.
 - The page loads nothing from elsewhere and has a content security policy with a new nonce per response.
   Transcript text is shown only as text, and only https links are clickable.
-- It never writes to `~/.claude` and cannot control or end sessions. The page can change only notices.
+- It never writes to the folders of the three programs, never opens their credential files, and cannot control or
+  end sessions. The page can change only notices.
 - Likely secrets in texts are replaced with `[masked]` on the server.
 
 It does **not** protect against:
@@ -118,16 +143,23 @@ It does **not** protect against:
 
 ## Limitations
 
-- **Undocumented format.** Claude Code's files can change at any time. Checked with version 2.1.358 only.
-- **Status** comes from the session's own file in `~/.claude/sessions`:
+- **Undocumented formats.** The files of all three programs can change at any time. Checked only with Claude Code
+  2.1.358, Codex 0.180.0 and agy 1.6.4.
+- **Status** comes from each program's own files:
 
-  | Shown | Meaning |
-  | --- | --- |
-  | Working | the file says `busy` |
-  | Waiting for input | `waiting`, or `shell` while the session's background job is blocked |
-  | Idle | `idle`, or `shell` otherwise: the turn is over, a background command still runs. Unknown values also count as idle, with a warning |
-  | Ended | the process is gone; the transcript was active in the last 24 hours |
+  | Shown | Claude Code | Codex | agy |
+  | --- | --- | --- | --- |
+  | Working | the session's file says `busy` | a turn is open | its table says that it runs |
+  | Waiting for input | `waiting`, or `shell` while its background job is blocked | a question or a permission request to you is open | the table says so, also for a subagent |
+  | Idle | `idle`, or `shell` otherwise: a background command still runs | no turn is open | the table says so, also with work in the background |
+  | Ended | the process is gone | no process has the session open | no process shows it or works on it |
 
+  Unknown values of Claude Code and agy count as idle, with a warning.
+- **Codex**: a command that waits for your approval looks like a running one, because no file tells the difference.
+  If the command needs your approval, the page says "may be waiting for approval" until it ends. Sessions of its background server have no process id, CPU and
+  memory, and stay idle for about a minute after their terminal closes.
+- **agy**: a new session appears with its first prompt. Sessions of its daemon have no process id, CPU and memory,
+  and ended ones no version. An older turn ends where its last reply began, so its bar is a little short.
 - **No context percentage**, only the number of tokens.
 - **Replies appear per finished block**, not word by word.
 - **CPU and memory** cover the session's process and its descendants. Subagents are therefore counted with their
@@ -153,4 +185,5 @@ Firefox check came before the latest changes to the page; after them, only loadi
 
 ## More
 
-[docs/DATA.md](docs/DATA.md) describes the data, its sources and the API. License: [MIT](LICENSE).
+[docs/DATA.md](docs/DATA.md) describes the data, its sources and the API. License: [MIT](LICENSE). The logos of Claude,
+Codex and Antigravity belong to their owners; they only show which program a session runs in.

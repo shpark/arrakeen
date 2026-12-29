@@ -62,6 +62,7 @@
   .is-waiting .mark, .mark[data-status="stopped"] { color: var(--alert); }
   .mark[data-status="done"] { color: var(--good); }
   .mark[data-status="running"] { color: var(--busy); }
+  .program { flex: none; }  /* how it looks is up to setProgram() */
   @keyframes drift { to { transform: translateX(8px); } }
   .motion:not(.stale) .is-working .wave { animation: drift 2.6s linear infinite; }
 
@@ -126,10 +127,15 @@
   .filter:hover { border-color: var(--line); }
   .filter[aria-pressed="true"] { background: var(--base); border-color: var(--ink); }
   .filter b { font-weight: 650; }
-  #count { font-size: 11px; color: var(--soft); }
+  #programs { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 4px; }
+  #programs .filter { display: flex; font-size: 11px; line-height: 18px; }
+  #programs b { margin-inline-start: auto; }
+  #counts { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 10px; font-size: 11px; color: var(--soft); }
+  #elsewhere { color: var(--alert); }
   #rows { padding-bottom: 12px; }
   .row { display: grid; grid-template-columns: 14px minmax(0, 1fr) fit-content(45%); column-gap: 7px; align-items: start; padding: 3px 10px 3px 12px; cursor: pointer; border-block: 1px solid transparent; }
   .row > .mark { margin-top: 1px; }
+  .row > .program { margin-top: 2px; }
   .row:hover { background: var(--mantle); }
   .row:focus-visible { outline-offset: -2px; }
   /* the chosen row has the tone of the canvas */
@@ -164,10 +170,12 @@
   /* details */
   #details .scroll { padding: 9px 12px 16px 10px; }
   #detail-body { display: grid; gap: 11px; grid-template-columns: minmax(0, 1fr); }
+  #d-title { display: flex; align-items: center; gap: 7px; }
   #d-name { font-size: 14px; line-height: 1.25; font-weight: 700; overflow-wrap: anywhere; unicode-bidi: isolate; }
   .state-line { display: flex; gap: 7px; margin-top: 6px; }
   .state-line .mark { margin-top: 1px; }
   .state-line > div { min-width: 0; overflow-wrap: anywhere; }
+  #d-hidden { margin-top: 6px; }
   .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 5px 12px; }
   .facts .wide { grid-column: 1 / -1; }
   .facts dt { font-size: 11px; color: var(--soft); }
@@ -198,7 +206,7 @@
   #time-scroll { position: absolute; inset: 24px 0 0; }
   #time-canvas { position: absolute; top: 0; left: var(--names, 150px); touch-action: none; cursor: grab; }
   #time-canvas.moving { cursor: grabbing; }
-  .lane { height: var(--lane, 22px); display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 7px; align-items: center;
+  .lane { height: var(--lane, 22px); display: flex; gap: 6px; align-items: center;
     padding: 0 calc(100% - var(--names, 150px) + 10px) 0 16px; font-size: 11px; line-height: 1.3; cursor: pointer; user-select: none; }
   .lane .mark { width: 12px; height: 12px; }
   .lane .name { font-weight: 600; }
@@ -210,7 +218,7 @@
   #time-readout { position: fixed; top: 0; left: 0; z-index: 3; max-width: min(340px, calc(100vw - 8px)); padding: 5px 9px 6px; pointer-events: none;
     font-size: 11px; background: var(--base); border: 1px solid var(--soft); border-radius: 5px; }
   @container timeline (max-height: 160px) { #timeline > header { min-height: 32px; padding-block: 4px; } }
-  @container timeline (max-width: 460px) { #time-key .long { display: none; } }
+  @container timeline (max-width: 460px) { #time-key .long, .lane .program { display: none; } }
   @container timeline (max-width: 330px) { #time-key { visibility: hidden; } #timeline > header { gap: 4px; } }
 
   /* messages */
@@ -347,9 +355,10 @@
   <div id="upper">
     <section class="panel" id="sessions" aria-label="Sessions">
       <div id="tools">
-        <input id="search" type="search" placeholder="Search sessions" aria-label="Search by name, folder, model or status" autocomplete="off" spellcheck="false">
+        <input id="search" type="search" placeholder="Search sessions" aria-label="Search by name, folder, model, program or status" autocomplete="off" spellcheck="false">
         <div id="filters" role="group" aria-label="Show only these statuses"></div>
-        <p id="count"></p>
+        <div id="programs" role="group" aria-label="Show only these programs, on the whole page" title="Show only these programs, on the whole page" hidden></div>
+        <div id="counts"><span id="count"></span><button class="link" id="elsewhere" type="button" title="Show all sessions" hidden></button></div>
       </div>
       <div class="scroll" id="list-scroll">
         <div id="rows" role="listbox" aria-label="Sessions"></div>
@@ -371,8 +380,9 @@
         <p class="soft" id="detail-empty"></p>
         <div id="detail-body" hidden>
           <div>
-            <h2 id="d-name" class="one-line"></h2>
+            <div id="d-title"><h2 id="d-name" class="one-line"></h2></div>
             <div class="state-line" id="d-state"><div><span class="word"></span> <span id="d-reason"></span><br><span class="soft" id="d-since"></span></div></div>
+            <p class="soft" id="d-hidden" hidden>Only shown here, because its program is not chosen. <button class="link" id="d-reveal" type="button">Show all programs</button></p>
           </div>
           <dl class="facts" id="d-facts"></dl>
           <section class="block"><h3>Last prompt</h3><p class="text" id="d-prompt"></p></section>
@@ -422,6 +432,8 @@
   <p>Drag a divider, or focus it with Tab and press the arrow keys. Hold Shift for larger steps. Double-click a divider to reset it.</p>
   <h3>Session graph</h3>
   <p>Click a session to select it. Drag the background to move the view and turn the wheel to zoom. Drag a session and its partners follow; let go and it floats back. Hold Shift while you let go to pin it there; double-click it to unpin it.</p>
+  <h3>Programs</h3>
+  <p>A small mark on every session says which program it runs in. With more than one program, buttons below the search show only the sessions of some, on the whole page.</p>
   <h3>Activity timeline</h3>
   <p>Turn the wheel over the lanes to zoom. Drag, or hold Shift and turn the wheel, to move through time. The wheel over the names scrolls the lanes. These keys work while the timeline has the focus:</p>
   <dl class="keys" id="time-keys"></dl>
@@ -449,8 +461,8 @@
   <button class="button" id="reset-sizes" type="button">Reset panel sizes</button>
   <h3>Machine</h3>
   <ul class="plain" id="machine-more"></ul>
-  <h3>Claude Code versions in use</h3>
-  <p id="versions"></p>
+  <h3>Versions in use</h3>
+  <ul class="plain" id="versions"></ul>
   <h3>Warnings about the data</h3>
   <ul class="plain" id="warnings"></ul>
   <form method="dialog"><button class="button">Close</button></form>
@@ -528,6 +540,51 @@ globalThis.ArrakeenCore = (() => {
     return view("ok", "Connected", null, false);
   }
 
+  // ----- programs -----
+
+  const PROGRAMS = {  // label: for narrow places; logo: a path, in the square from `from` to `to`; logos belong to their owners
+    claude: {name: "Claude Code", label: "Claude", from: 0, to: 24, logo: "M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"},
+    codex: {name: "Codex", label: "Codex", from: 1.5, to: 18.5, logo: "M13.333 11.418C13.7002 11.418 13.9978 11.7159 13.998 12.083C13.998 12.4503 13.7003 12.748 13.333 12.748H10.833C10.4657 12.748 10.168 12.4503 10.168 12.083C10.1682 11.7159 10.4659 11.418 10.833 11.418H13.333Z M6.74121 7.34668C7.0561 7.15796 7.46442 7.26036 7.65332 7.5752L8.90332 9.6582C9.02949 9.86874 9.02961 10.1323 8.90332 10.3428L7.65332 12.4258C7.46441 12.7403 7.05597 12.8427 6.74121 12.6543C6.42637 12.4654 6.32396 12.0561 6.5127 11.7412L7.55664 10L6.5127 8.25879C6.324 7.94395 6.4265 7.53562 6.74121 7.34668Z M9.00195 1.75C10.1157 1.75021 11.1362 2.15467 11.9238 2.82227C12.1849 2.77516 12.455 2.74903 12.7295 2.74902C15.2262 2.74978 17.2507 4.77449 17.251 7.27148C17.2509 7.54581 17.2238 7.81473 17.1768 8.0752C17.8448 8.86317 18.2499 9.88479 18.25 10.999C18.2496 12.9609 16.9996 14.6284 15.2549 15.2549C14.6285 16.9998 12.9608 18.2497 10.999 18.25C9.88486 18.25 8.86411 17.8448 8.07617 17.1768C7.8155 17.2239 7.54592 17.2509 7.27148 17.251C4.77445 17.2507 2.7504 15.2257 2.75 12.7285C2.75003 12.4539 2.77608 12.1848 2.82324 11.9238C2.20237 11.1913 1.80895 10.2574 1.75684 9.23438L1.75 9.00098C1.75022 7.03932 2.99952 5.36992 4.74414 4.74316C5.37104 2.99851 7.04034 1.75002 9.00195 1.75ZM9.00195 3.07812C7.52474 3.07814 6.27967 4.08156 5.91504 5.44531C5.85362 5.67419 5.67418 5.85363 5.44531 5.91504C4.08208 6.27984 3.07836 7.52408 3.07812 9.00098C3.07826 9.88321 3.43594 10.682 4.01465 11.2607C4.1816 11.4283 4.24663 11.6728 4.18555 11.9014C4.11505 12.1653 4.07719 12.4429 4.07715 12.7285C4.07755 14.4925 5.50753 15.9225 7.27148 15.9229C7.55712 15.9228 7.83548 15.886 8.09961 15.8154L8.18652 15.7979C8.38833 15.7722 8.59297 15.8403 8.73926 15.9863C9.31801 16.5649 10.1168 16.9218 10.999 16.9219C12.4759 16.9216 13.7203 15.9183 14.085 14.5547L14.1133 14.4707C14.1918 14.2821 14.3542 14.1386 14.5547 14.085C15.9181 13.7203 16.9225 12.4758 16.9229 10.999C16.9228 10.1168 16.5648 9.31802 15.9863 8.73926C15.819 8.57175 15.7544 8.3274 15.8154 8.09863C15.886 7.83454 15.9238 7.5568 15.9238 7.27148C15.9235 5.50751 14.4924 4.07762 12.7285 4.07715C12.4424 4.0772 12.164 4.11412 11.9004 4.18457C11.672 4.24541 11.4282 4.18048 11.2607 4.01367C10.7183 3.47141 9.98306 3.12271 9.16699 3.08105L9.00195 3.07812Z"},
+    agy: {name: "Antigravity", label: "agy", from: 30, to: 510, logo: "M270 84C330 84 354 140 372 200C392 272 408 362 460 418C474 432 475 454 455 455C425 457 388 410 362 365C337 322 317 284 270 284C223 284 201 322 177 365C151 410 116 457 84 455C64 454 65 432 80 418C130 362 148 272 168 200C186 140 210 84 270 84Z"},
+  };
+  const programOf = session => Object.hasOwn(PROGRAMS, session.program) ? session.program : "claude";
+  const programsIn = sessions => Object.keys(PROGRAMS).filter(program => sessions.some(s => programOf(s) === program));
+
+  /** The saved choice: names of programs. An empty one shows all. */
+  function parsePrograms(text) {
+    let saved = null;
+    try { saved = JSON.parse(text); } catch { /* show all */ }
+    return Array.isArray(saved) ? Object.keys(PROGRAMS).filter(program => saved.includes(program)) : [];
+  }
+
+  /** The part of the choice that counts now. A program without sessions must not empty the page. */
+  function activePrograms(sessions, chosen) {
+    const present = programsIn(sessions), active = present.filter(program => chosen.includes(program));
+    return active.length < present.length ? active : [];
+  }
+
+  /** The choice after a click on one program. */
+  function toggleProgram(sessions, chosen, program) {
+    const active = activePrograms(sessions, chosen);
+    return activePrograms(sessions, active.includes(program) ? active.filter(other => other !== program) : [...active, program]);
+  }
+
+  /** The snapshot with the sessions of these programs only; the same object when all are shown. */
+  function onlyPrograms(snapshot, programs) {
+    if (!programs.length) return snapshot;
+    const sessions = snapshot.sessions.filter(session => programs.includes(programOf(session)));
+    const ids = new Set(sessions.map(session => session.id));
+    return {...snapshot, sessions, subagents: snapshot.subagents.filter(agent => ids.has(agent.sessionId)),
+            messages: snapshot.messages.filter(({from, to}) => ids.has(from) || ids.has(to))};
+  }
+
+  /** One line per program in use. A server from before there were several sends only claudeVersions. */
+  function versionLines({sessions, versions, claudeVersions}) {
+    const used = versions ?? {claude: claudeVersions}, present = programsIn(sessions);
+    return Object.keys(PROGRAMS).filter(program => used[program]?.length || present.includes(program))
+      .map(program => `${PROGRAMS[program].name} ${used[program]?.join(", ") || DASH}`);
+  }
+
   // ----- list -----
 
   function modelLabel(model) {
@@ -540,19 +597,32 @@ globalThis.ArrakeenCore = (() => {
 
   const fold = text => String(text).normalize("NFKC").toLowerCase();
 
+  /** The name of a program counts only as a whole: "code" is a common folder. */
   function matches(session, query) {
+    const program = programOf(session), words = ` ${fold(query).split(/\s+/).join(" ")} `;
     const text = fold([session.name, session.cwd, session.model, session.model && modelLabel(session.model),
                        STATUS_WORDS[session.status]].filter(known).join("\n"));
-    return fold(query).split(/\s+/).every(word => text.includes(word));
+    return words.replaceAll(` ${fold(PROGRAMS[program].name)} `, ` ${program} `).trim().split(" ")
+      .every(word => text.includes(word) || word === program);
   }
 
-  /** Counts follow the search but not the status filter, so they say what a filter would show. */
-  function filterSessions(sessions, query, statuses) {
-    const found = sessions.filter(session => matches(session, query));
+  /**
+   * Counts follow the search and the other filter but not their own, so they say what a filter would show.
+   * elsewhere: waiting sessions that the choice of programs hides.
+   */
+  function filterSessions(sessions, query, statuses, programs = []) {
+    const inStatus = session => !statuses.size || statuses.has(session.status);
+    const inProgram = session => !programs.length || programs.includes(programOf(session));
     const counts = Object.fromEntries(STATUSES.map(s => [s, 0]));
-    for (const session of found) counts[session.status]++;
-    const visible = found.filter(session => !statuses.size || statuses.has(session.status));
-    return {counts, visible: sortSessions(visible)};
+    const programCounts = Object.fromEntries(Object.keys(PROGRAMS).map(program => [program, 0]));
+    const visible = [];
+    for (const session of sessions.filter(session => matches(session, query))) {
+      if (inProgram(session)) counts[session.status]++;
+      if (inStatus(session)) programCounts[programOf(session)]++;
+      if (inProgram(session) && inStatus(session)) visible.push(session);
+    }
+    const elsewhere = sessions.filter(session => session.status === "waiting" && !inProgram(session)).length;
+    return {counts, programCounts, elsewhere, visible: sortSessions(visible)};
   }
 
   /** By status, then the latest change first. This order moves only when a status changes. */
@@ -755,7 +825,7 @@ globalThis.ArrakeenCore = (() => {
   const FRICTION = 0.6;
   const PUSH = 200;         // keeps room for the nodes and their labels
   const ROOM_X = 120, ROOM_Y = 32;
-  const FLAT = 1.5;         // panels are wide, so the pull to the center is stronger vertically
+  const FLAT = 1.5;         // panels are wide, so the pull to the center is stronger vertically; graph.shape is for the others
   const FADE_STEP = 1 / 20;
   const BIRTH_STEP = 1 / 100, DEATH_STEP = 1 / 106;  // for sessions that form out of sand and blow away: 1.7 and 1.8 s
   const MAX_SHOWS = 4;      // more changes than this at once are new data, not news
@@ -778,6 +848,12 @@ globalThis.ArrakeenCore = (() => {
     const score = 0.35 * Math.log2(1 + links) + 0.3 * Math.log2(1 + (contextTokens ?? 0) / 40000)
       + 0.3 * Math.log2(1 + (outputTokens ?? 0) / 20000);
     return 11 + 9 * score / (score + 1.5);
+  }
+
+  /** The mark of the program sits on the lower right of its node, further out on a small one, to leave the sign of the state free. */
+  function badgePlace(r) {
+    const size = clamp(0.55 * r, Math.min(5.5, 2 + 0.4 * r), 3.5 + 0.29 * r), away = Math.max(r, size + 1 + 0.4 * r) * Math.SQRT1_2;
+    return {dx: away, dy: away, r: size};
   }
 
   /** Subagents sit in a fan over their session, from the top outwards; the space below is for the label. */
@@ -813,17 +889,20 @@ globalThis.ArrakeenCore = (() => {
     return [...links.values()].sort((a, b) => a.key < b.key ? -1 : 1);
   }
 
-  const createGraph = (seed = 1) => ({seed, nodes: new Map(), sessions: [], agents: [], links: [], springs: []});
+  const createGraph = (seed = 1) => ({seed, nodes: new Map(), sessions: [], agents: [], links: [], springs: [],
+                                     hidden: new Set(), parked: new Map()});
   const byKey = (a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
   const isFixed = node => node.pinned || node.held;
 
   /**
    * Take over a snapshot. Nodes that exist keep their place and stay cold; new ones get an empty spot
    * near their partners or the center and warm only what is close. Missing ones start to fade.
+   * hidden: ids of the sessions that the choice of programs leaves out. They come and go without a show,
+   * and their nodes are parked, so that they come back to their places.
    */
-  function syncGraph(graph, {sessions, subagents, messages}) {
-    const {nodes} = graph, first = !graph.sessions.length;
-    const wanted = new Set(), added = [], partners = new Map(sessions.map(session => [session.id, new Set()]));
+  function syncGraph(graph, {sessions, subagents, messages}, hidden = new Set()) {
+    const {nodes, parked} = graph, first = !graph.sessions.length;
+    const wanted = new Set(), added = [], back = new Set(), partners = new Map(sessions.map(session => [session.id, new Set()]));
     graph.links = graphLinks(sessions, messages);
     for (const {from, to} of graph.links) { partners.get(from).add(to); partners.get(to).add(from); }
     const pairs = new Set();
@@ -835,16 +914,19 @@ globalThis.ArrakeenCore = (() => {
     const take = (key, fields) => {
       wanted.add(key);
       let node = nodes.get(key);
-      if (!node) {
+      if (!node && parked.has(key)) {
+        node = Object.assign(parked.get(key), {vx: 0, vy: 0, heat: 0, fade: 0, held: false, show: false});
+        back.add(node);
+      } else if (!node) {
         node = {key, x: 0, y: 0, vx: 0, vy: 0, heat: 0, fade: 0, reach: 0, pinned: false, held: false};
-        nodes.set(key, node);
         added.push(node);
       }
+      nodes.set(key, node);
       return Object.assign(node, fields, {leaving: false});
     };
     for (const s of sessions) {
       const degree = partners.get(s.id).size;
-      take(s.id, {session: s.id, agent: null, name: s.name, status: s.status, degree, fan: 0,
+      take(s.id, {session: s.id, agent: null, name: s.name, program: programOf(s), status: s.status, degree, fan: 0,
                   r: nodeRadius(degree, s.contextTokens, s.outputTokens60m)});
     }
     for (const a of subagents) {
@@ -853,8 +935,13 @@ globalThis.ArrakeenCore = (() => {
       take(key, {session: a.sessionId, agent: a.id, name: a.name, status: a.status, r: AGENT_RADIUS});
     }
     const gone = [...nodes.values()].filter(node => !wanted.has(node.key) && !node.leaving);
-    for (const node of gone) node.leaving = true;
-    const news = [...added, ...gone].filter(node => node.agent === null);
+    for (const [key, node] of parked) if (!hidden.has(node.session)) parked.delete(key);
+    for (const node of gone) {
+      node.leaving = true;
+      if (hidden.has(node.session)) parked.set(node.key, node);
+    }
+    const news = [...added, ...gone].filter(({key, agent}) => agent === null && !hidden.has(key) && !graph.hidden.has(key));
+    graph.hidden = hidden;
     if (!first && news.length <= MAX_SHOWS) for (const node of news) node.show = true;
     for (const node of gone) if (node.agent !== null) node.show = Boolean(nodes.get(node.session)?.leaving && nodes.get(node.session).show);
     const present = [...nodes.values()].filter(node => !node.leaving).sort(byKey);
@@ -876,22 +963,27 @@ globalThis.ArrakeenCore = (() => {
       const [node] = waiting.splice(best, 1), group = near(node);
       const mean = axis => group.reduce((sum, other) => sum + other[axis], 0) / (group.length || 1);
       node.reach = Math.max(node.r, node.reach);
-      Object.assign(node, findSpot(node, placed, mean("x"), mean("y"), 2 * Math.PI * hash(graph.seed + node.key)));
+      Object.assign(node, findSpot(node, placed, mean("x"), mean("y"), 2 * Math.PI * hash(graph.seed + node.key), graph.shape));
       node.heat = first ? 1 : 0.4;
       if (!first) warmAround(graph, node, 0.06, 170);
       placed.push(node);
     }
     if (!first) placeAgents(graph, fresh);
+    for (const node of back) {  // something may be in its place now
+      if (node.agent !== null || !graph.sessions.some(other => !back.has(other) && crowding(node, other) < 0.8)) continue;
+      node.heat = 0.4;
+      warmAround(graph, node, 0.06, 170);
+    }
     moveAgents(graph);
-    return added.length > 0;
+    return added.length + back.size > 0;
   }
 
   /** The free place closest to x, y. */
-  function findSpot(node, others, x, y, phase) {
+  function findSpot(node, others, x, y, phase, shape = 1) {
     let spot = {x, y}, widest = -1;
     for (let i = 0; i < 6000; i++) {
       const angle = phase + i * 2.399963, away = 9 * Math.sqrt(i);  // golden angle: an even spiral
-      const at = {x: x + 1.25 * away * Math.cos(angle), y: y + away * Math.sin(angle)};
+      const at = {x: x + 1.25 * shape * away * Math.cos(angle), y: y + away / shape * Math.sin(angle)};
       let room = Infinity;
       for (const other of others) {
         room = Math.min(room, crowding(node, other, at.x, at.y));
@@ -1043,11 +1135,11 @@ globalThis.ArrakeenCore = (() => {
 
   /** One step of the simulation. Only warm nodes move. */
   function stepGraph(graph, forces) {
-    const {sessions, nodes} = graph;
+    const {sessions, nodes, shape = 1} = graph;
     let reach = 0;
     for (const node of sessions) {
-      node.fx = -node.x * forces.center * 0.1;
-      node.fy = -node.y * forces.center * 0.1 * FLAT;
+      node.fx = -node.x * forces.center * 0.1 / shape;
+      node.fy = -node.y * forces.center * 0.1 * FLAT * shape;
       reach = Math.max(reach, node.reach);
     }
     const push = (a, b, fx, fy) => { a.fx -= fx; a.fy -= fy; b.fx += fx; b.fy += fy; };
@@ -1152,7 +1244,10 @@ globalThis.ArrakeenCore = (() => {
     return {x: x - point.x * k, y: y - point.y * k, k};
   }
 
-  /** Everything in view, with room at the border for names. */
+  /** The room at the border for names. */
+  const borders = (width, height) => ({padX: Math.min(48, width / 6), above: Math.min(30, height / 8), below: Math.min(44, height / 6)});
+
+  /** Everything in view. */
   function fitView(nodes, width, height) {
     let left = 0, right = 0, top = 0, bottom = 0;
     nodes.forEach((node, i) => {
@@ -1160,10 +1255,16 @@ globalThis.ArrakeenCore = (() => {
       left = Math.min(left, node.x - node.r); right = Math.max(right, node.x + node.r);
       top = Math.min(top, node.y - node.r); bottom = Math.max(bottom, node.y + node.r);
     });
-    const padX = Math.min(48, width / 6), above = Math.min(30, height / 8), below = Math.min(44, height / 6);
+    const {padX, above, below} = borders(width, height);
     const k = clamp(Math.min((width - 2 * padX) / (right - left || 1), (height - above - below) / (bottom - top || 1)),
                     MIN_ZOOM, 1.2);
     return {x: width / 2 - k * (left + right) / 2, y: (height + above - below) / 2 - k * (top + bottom) / 2, k};
+  }
+
+  /** The shape of a panel for the first layout: 1 is the usual one, more is wider, less is higher. In steps, so that a few pixels change nothing. */
+  function panelShape(width, height) {
+    const {padX, above, below} = borders(width, height);
+    return clamp(Math.round(10 * Math.sqrt((width - 2 * padX) / (height - above - below) / 1.27)) / 10 || 1, 0.6, 2);
   }
 
   /** The smallest move of the view that shows the node. The same view when it is visible, also near the border. */
@@ -1182,22 +1283,29 @@ globalThis.ArrakeenCore = (() => {
   function hitNode(nodes, x, y, k) {
     let best = null, least = Math.min(6 / k, 12);
     for (const node of nodes) {
-      const gap = Math.hypot(node.x - x, node.y - y) - node.r;
+      const badge = node.agent === null && badgePlace(node.r * k);
+      const onBadge = badge && Math.hypot((x - node.x) * k - badge.dx, (y - node.y) * k - badge.dy) <= badge.r;
+      const gap = Math.min(Math.hypot(node.x - x, node.y - y) - node.r, onBadge ? 0 : Infinity);
       if (!node.leaving && gap < least) { best = node; least = gap; }
     }
     return best;
   }
 
-  /** A slightly bent arrow between two circles, so that both directions of a pair can be seen. */
+  /** A slightly bent arrow between two circles, so that both directions of a pair can be seen. It ends before a mark in its way. */
   function linkCurve(a, b) {
     const dx = b.x - a.x, dy = b.y - a.y;
     const cx = (a.x + b.x) / 2 - dy * 0.13, cy = (a.y + b.y) / 2 + dx * 0.13;
-    const toward = (node, gap) => {
+    const toward = (node, gap, badge) => {
       const length = Math.hypot(cx - node.x, cy - node.y) || 1;
       const ux = (cx - node.x) / length, uy = (cy - node.y) / length;
-      return {x: node.x + ux * (node.r + gap), y: node.y + uy * (node.r + gap), ux, uy};
+      let away = node.r + gap;
+      if (badge) {
+        const along = ux * badge.dx + uy * badge.dy, aside = ux * badge.dy - uy * badge.dx, room = badge.r + 3;
+        if (along > 0 && Math.abs(aside) < room) away = Math.max(away, along + Math.sqrt(room * room - aside * aside) + 1);
+      }
+      return {x: node.x + ux * away, y: node.y + uy * away, ux, uy};
     };
-    const start = toward(a, 2), end = toward(b, 4);
+    const start = toward(a, 2), end = toward(b, 4, b.badge);
     const at = t => ({x: (1 - t) ** 2 * start.x + 2 * t * (1 - t) * cx + t * t * end.x,
                       y: (1 - t) ** 2 * start.y + 2 * t * (1 - t) * cy + t * t * end.y});
     return {start, end, cx, cy, at};
@@ -1246,8 +1354,9 @@ globalThis.ArrakeenCore = (() => {
     return {
       add(box) {
         visit(box, cell => { if (cells.has(cell)) cells.get(cell).push(box); else cells.set(cell, [box]); });
+        return box;
       },
-      addCircle(x, y, r, key) { this.add({left: x - r, right: x + r, top: y - r, bottom: y + r, x, y, r, key}); },
+      addCircle(x, y, r, key) { return this.add({left: x - r, right: x + r, top: y - r, bottom: y + r, x, y, r, key}); },
       /** `owner`: key of a circle that does not count. */
       touches(box, margin, owner = undefined) {
         const wide = {left: box.left - margin, right: box.right + margin, top: box.top - margin, bottom: box.bottom + margin};
@@ -1262,20 +1371,38 @@ globalThis.ArrakeenCore = (() => {
 
   /**
    * Labels that touch neither each other nor a node.
-   * nodes: circles on the screen, {key, x, y, r, reach, name, word, rank, focus, extra, silent}. The lowest
+   * nodes: circles on the screen, {key, session, x, y, r, reach, name, word, rank, focus, extra, silent}. The lowest
    *   rank chooses first; `focus` moves nothing: it only shows a name that is hidden, also further away; `extra` ones only use what is left;
-   *   `silent` ones are only obstacles.
+   *   `silent` ones are only obstacles, and so is the `badge` {dx, dy, r}, the mark of the program.
    * memory: Map from the last call. A label keeps its place while that is free; a hidden or shortened
    *   one returns only when there is room to spare, so nothing flickers while nodes move.
    * Returns {labels: Map key -> {left, top, right, bottom, align, name, word}, hidden, occupancy}.
    */
   function placeLabels(nodes, width, height, measure, memory = new Map()) {
-    const occupancy = createOccupancy(), labels = new Map(), hidden = [];
-    for (const node of nodes) occupancy.addCircle(node.x, node.y, node.r + 1, node.key);
+    const occupancy = createOccupancy(), labels = new Map(), hidden = [], badges = [];
+    for (const {x, y, r, key, badge} of nodes) {
+      occupancy.addCircle(x, y, r + 1, key);
+      if (badge) badges.push(occupancy.addCircle(x + badge.dx, y + badge.dy, badge.r + 1, key));
+    }
     const inside = node => node.x >= 0 && node.x <= width && node.y >= 0 && node.y <= height;
-    // The places around a node keep clear of it themselves, by less than the wider margins.
+    // The places around a node keep clear of it themselves, by less than the wider margins. Its badge only
+    // has to be clear of the letters, which start 3 px below the top.
+    const covers = (label, {x, y, badge}) => badge
+      && Math.hypot(clamp(x + badge.dx, label.left + 1, label.right - 1) - x - badge.dx,
+                    clamp(y + badge.dy, label.top + 3, label.bottom) - y - badge.dy) < badge.r;
+    const apart = (a, b) => Math.hypot(Math.max(a.left - b.right, b.left - a.right, 0), Math.max(a.top - b.bottom, b.top - a.bottom, 0));
+    const gap = (label, {x, y, r}) => apart(label, {left: x, right: x, top: y, bottom: y}) - r;
+    /** As close to another session as to its own node: it would seem to belong there. The name of a subagent keeps more
+        distance, because it drifts, and never takes the line under another name: a state would stand there. */
+    const astray = (label, margin, node) => {
+      const room = gap(label, node) - (margin ? 0 : 3);
+      const atName = name => apart(label, name) < room + 1 || !apart(label, {...name, bottom: name.top + NAME_LINE + WORD_LINE});
+      return nodes.some(other => !other.extra && other.session !== node.session && (gap(label, other) < room + (node.extra ? 4 : 0)
+        || node.extra && labels.has(other.key) && atName(labels.get(other.key))));
+    };
     const fits = (label, margin, node) => label && label.left >= 2 && label.top >= 2 && label.right <= width - 2
-      && label.bottom <= height - 2 && !occupancy.touches(label, margin, node.key);
+      && label.bottom <= height - 2 && !covers(label, node) && !occupancy.touches(label, margin, node.key)
+      && (node.focus || !astray(label, margin, node));
 
     /** What one node may choose from, best first: its forms, each at several distances and places. */
     const choices = node => {
@@ -1288,7 +1415,7 @@ globalThis.ArrakeenCore = (() => {
       const compact = Math.max(0, forms.findIndex(form => !form.word && measure(form.name) <= LABEL_WIDTHS[2]));
       const distances = [node.r + LABEL_GAP + (node.focus ? 3 : 0)];  // the ring needs room
       if (node.reach > node.r) distances.push(node.reach + LABEL_GAP);
-      if (node.focus) for (let more = 8; more < 260; more += 8) distances.push(node.r + LABEL_GAP + more);
+      if (node.focus) for (let more = 8; more <= 272; more += 8) distances.push(node.r + LABEL_GAP + more);
       for (const form of forms) form.w = Math.ceil(Math.max(measure(form.name), form.word ? measure(form.word) : 0)) + 2;
 
       const box = ({form, near, place}) => {
@@ -1296,7 +1423,8 @@ globalThis.ArrakeenCore = (() => {
         const {name, word, w} = forms[form], [dx, dy, ax, ay] = LABEL_PLACES[place];
         if (near === 1 && node.reach > node.r && dy >= 0) return null;  // the fan is only above
         const h = NAME_LINE + (word ? WORD_LINE : 0);
-        const left = node.x + dx * distances[near] + ax * w, top = node.y + dy * distances[near] + ay * h;
+        const beside = dx === 1 && node.badge ? node.badge.dx + node.badge.r + 3 : -Infinity;  // clear of the mark
+        const left = node.x + Math.max(dx * distances[near], beside) + ax * w, top = node.y + dy * distances[near] + ay * h;
         return {left, top, right: left + w, bottom: top + h, name, word, form, near, place,
                 align: ax === 0 ? "left" : ax === -1 ? "right" : "center"};
       };
@@ -1312,7 +1440,11 @@ globalThis.ArrakeenCore = (() => {
         }
         return null;
       };
-      return {box, search, compact, last: forms.length};
+      const keep = old => {
+        const same = old && box(old);
+        return fits(same, 0, node) ? same : null;
+      };
+      return {keep, search, compact, last: forms.length};
     };
 
     // First everyone gets a small place, or keeps the old one, so that long names cannot hide others.
@@ -1331,8 +1463,7 @@ globalThis.ArrakeenCore = (() => {
     for (const rank of new Set(others.map(node => node.rank))) {  // so a waiting session comes before an ended one
       const group = others.filter(node => node.rank === rank);
       for (const node of group) {
-        const old = before(node), same = old && options.get(node).box(old);
-        if (fits(same, 0, node)) reserve(node, same);
+        reserve(node, options.get(node).keep(before(node)));
       }
       for (const node of group) {
         if (reserved.has(node)) continue;
@@ -1342,10 +1473,10 @@ globalThis.ArrakeenCore = (() => {
     }
     // Then each one takes the best that the others leave.
     for (const node of order) {
-      const {box, search, last} = options.get(node), mine = reserved.get(node), old = before(node);
+      const {keep, search, last} = options.get(node), mine = reserved.get(node), old = before(node);
       if (mine) mine.gone = true;
-      const same = old && box(old);
-      const label = fits(same, 0, node)
+      const same = keep(old);
+      const label = same
           ? search(0, old.form, 6) ?? (old.near ? search(old.form, old.form + 1, 6, 1) : null) ?? same  // longer, or closer
         : search(0, mine ? mine.form + 1 : node.extra ? last : 0, old === null ? 5 : 1) ?? (mine && {...mine, gone: false});
       if (label) {
@@ -1360,8 +1491,13 @@ globalThis.ArrakeenCore = (() => {
     }
     // Last, the hidden names in focus: in the free space, so that the others stay where they are.
     for (const node of order.filter(node => node.focus && !labels.has(node.key))) {
-      const {box, search, last} = choices(node), old = memory.get(node.key), same = old?.focus && box(old);
-      let label = fits(same, 0, node) ? same : search(0, last, 1);
+      const {keep, search, last} = choices(node), old = memory.get(node.key);
+      let label = (old?.focus ? keep(old) : null) ?? search(0, last, 1);
+      if (!label) {  // better over the mark of a program than over a name
+        for (const badge of badges) badge.gone = true;
+        label = search(0, last, 1);
+        for (const badge of badges) badge.gone = false;
+      }
       if (!label) {  // no free space at all: it covers others
         for (const other of labels.values()) other.gone = true;
         label = search(0, last, 1);
@@ -1399,9 +1535,10 @@ globalThis.ArrakeenCore = (() => {
       const near = agent && (node.session === focus.selected || node.session === focus.hovered);
       const quiet = agent && view.k < 1.5 && graph.agents.length > 12;  // named only while looked at
       return {
-        key: node.key, r: node.r * view.k,
+        key: node.key, session: node.session, r: node.r * view.k,
         x: (node.x - swayOf(node).x) * view.k + view.x, y: (node.y - swayOf(node).y) * view.k + view.y,
         reach: (agent ? node.r : node.reach) * view.k,
+        badge: agent ? null : badgePlace(node.r * view.k),
         name: lineName(node.name),
         word: agent ? null : few || node.status === "waiting" || node.status === "working"
           ? STATUS_WORDS[node.status].split(" ")[0] : null,
@@ -1431,7 +1568,8 @@ globalThis.ArrakeenCore = (() => {
     const links = graphLinks(sessions, messages), names = new Map(sessions.map(s => [s.id, s.name ?? DASH]));
     const states = STATUSES.map(status => [sessions.filter(s => s.status === status).length, status])
       .filter(([n]) => n).map(([n, status]) => `${n} ${status}`).join(", ");
-    const text = `${many(sessions.length, "session")}: ${states}. ${many(subagents.length, "subagent")}.`;
+    const programs = programsIn(sessions).map(program => `${sessions.filter(s => programOf(s) === program).length} ${PROGRAMS[program].name}`);
+    const text = `${many(sessions.length, "session")}: ${states}. ${programs.length > 1 ? `${programs.join(", ")}. ` : ""}${many(subagents.length, "subagent")}.`;
     if (!links.length) return text + " No messages between them.";
     const top = [...links].sort((a, b) => b.count - a.count).slice(0, 3)
       .map(link => `${names.get(link.from)} to ${names.get(link.to)}, ${link.count}`).join("; ");
@@ -1599,7 +1737,7 @@ globalThis.ArrakeenCore = (() => {
    * `split`: open periods stay apart, because they have another color.
    */
   function timeRuns(items, view, width, now, split = false) {
-    const from = view.end - view.span, to = Math.min(view.end, now), runs = [];
+    const from = view.end - view.span, to = view.follow ? now : Math.min(view.end, now), runs = [];  // one that follows is up to a pixel late
     for (const item of items) {
       const end = endOf(item, now), start = item.open ? Math.min(item.start, now) : item.start;  // the clock may be a second behind
       if (start > to || end < from) continue;
@@ -1784,10 +1922,10 @@ globalThis.ArrakeenCore = (() => {
       notice("load-test", "read", "Read the load test result before Thursday's meeting", 95 * M, {
         source: "load-test-plan", body: "The order service holds 900 orders a minute. The goal was 600.\nThe database is the next limit.",
         links: ["https://example.com/reports/load-test"]}),
-      notice("double-payments", "read", "중복 결제 원인 보고서를 읽어 주세요", 3 * H, {
-        source: "결제 오류 조사", body: "재시도 요청에 같은 키가 붙지 않아 세 건이 두 번 처리되었습니다."}),
-      notice("plain-text", "read", '<img src=x onerror="alert(1)"> is only text', 4 * H, {
-        priority: "low", body: "<b>Not bold.</b> [Not a link](javascript:alert(1))"}),
+      notice("double-payments", "read", "Read why three orders were paid twice", 3 * H, {
+        source: "double-payments", body: "A retry did not send the same key, so the payment went through again.\nThe report names the three orders."}),
+      notice("arabic-page", "read", "Look at the Arabic checkout page once more", 4 * H, {
+        priority: "low", source: "translation-check", body: "Three sentences changed. The button for the last step is longer now."}),
       notice("certificate", "todo", "Renew the certificate of the demo shop", 30 * H, {
         source: "release-notes", snoozedUntil: now + 20 * H, body: "It ends in three weeks."}),
       notice("invoice-address", "todo", "Confirm the new invoice address", 50 * H, {
@@ -1833,22 +1971,32 @@ globalThis.ArrakeenCore = (() => {
       return {on, since: now - (on ? at : at - first * S)};
     };
     const session = (id, name, fields) => ({
-      id, pid: null, name, kind: "interactive", status: "idle", statusDetail: null, statusSince: null,
+      id, program: "claude", pid: null, name, kind: "interactive", status: "idle", statusDetail: null, statusSince: null,
       model: "claude-opus-5-6", cwd: null, contextTokens: null, outputTokens60m: 0, tool: null,
       lastPrompt: null, lastReply: null, prs: [], cpuPct: null, memBytes: null, startedAt: null,
       lastActivityAt: null, version: "2.1.358", ...fields});
-    const steps = [["Bash", "npm test -- --watch=false"], ["Edit", "src/routes/orders.ts"],
-                   ["Grep", "createOrder"], ["Read", "docs/api.md"]];
-    const slot = Math.floor(now / (17 * S));
-    const [toolName, toolText] = steps[slot % steps.length];
-    const docs = cycle(70, 50), ask = cycle(45, 60, 20);
+    const codex = (id, name, fields) => session(id, name, {program: "codex", model: "gpt-6.2-sol", version: "0.180.0", ...fields});
+    const agy = (id, name, fields) => session(id, name, {program: "agy", model: "gemini-3.8-flash-high", version: "1.6.4", ...fields});
+    // One tool after the other, each for so many seconds.
+    const steps = (seconds, ...tools) => {
+      const slot = Math.floor(now / (seconds * S)), [name, summary] = tools[slot % tools.length];
+      return {name, summary, startedAt: slot * seconds * S};
+    };
+    const call = (startedAt, name, summary) => startedAt > now ? null : {name, summary, startedAt};
+    // These work in turns: a new one every so many seconds, from this second on, for so long.
+    const turns = {"demo-4": [105, 25, 60], "demo-5": [120, 0, 70], "demo-11": [70, 10, 40], "demo-13": [80, 35, 45]};
+    const turn = id => {
+      const [every, start, length] = turns[id];
+      return cycle(length, every - length, -start);
+    };
+    const notes = turn("demo-4"), payments = turn("demo-5"), parcels = turn("demo-11"), photos = turn("demo-13");
     const visit = cycle(14, 10);  // comes and goes, to show how that looks
 
     const sessions = [
       session("demo-1", "orders-api", {
-        pid: 41001, status: "working", statusSince: now - (4 * MIN_ + now % (9 * MIN_)), cwd: "/work/shop/orders-api",
+        pid: 41001, status: "working", statusSince: now - (10 * MIN_ + now % (9 * MIN_)), cwd: "/work/shop/orders-api",
         contextTokens: 148200 + Math.floor(now / S) % 600 * 35, outputTokens60m: 38400 + Math.floor(now / S) % 600 * 12,
-        tool: {name: toolName, summary: toolText, startedAt: slot * 17 * S},
+        tool: steps(17, ["Bash", "npm test -- --watch=false"], ["Edit", "src/routes/orders.ts"], ["Grep", "createOrder"], ["Read", "docs/api.md"]),
         lastPrompt: "Add idempotency keys to POST /orders. Keep the old clients working.",
         lastReply: "The key is stored with the order now. I am running the full test suite before I touch the retry path.",
         prs: [{repo: "example/orders-api", number: 214, url: "https://github.com/example/orders-api/pull/214"},
@@ -1867,46 +2015,91 @@ globalThis.ArrakeenCore = (() => {
         cwd: "/work/billing/export", contextTokens: 64100, outputTokens60m: 9120,
         tool: {name: "Bash", summary: "python3 migrate.py --apply", startedAt: now - (6 * MIN_ + now % (20 * MIN_))},
         lastPrompt: "Run the migration on the staging copy.", lastReply: "The dry run is clean. I need your permission for the real run.",
-        cpuPct: 0, memBytes: 0.6 * GB, startedAt: now - 2 * H, lastActivityAt: now - 6 * MIN_}),
+        cpuPct: 0, memBytes: 0.6 * GB, startedAt: now - 6 * H, lastActivityAt: now - (6 * MIN_ + now % (20 * MIN_))}),
       session("demo-4", "release-notes", {
-        pid: 41004, status: ask.on ? "waiting" : "working", statusDetail: ask.on ? "input needed" : null, statusSince: ask.since,
+        pid: 41004, status: notes.on ? "working" : "waiting", statusDetail: notes.on ? null : "input needed", statusSince: notes.since,
         model: "claude-haiku-5", cwd: "/work/site/notes", contextTokens: 22800, outputTokens60m: 4310,
-        lastPrompt: "Write the notes for the next release.", lastReply: "Should the notes name the removed settings?",
-        cpuPct: ask.on ? 0 : wave(3, 5, 30), memBytes: 0.4 * GB, startedAt: now - 50 * MIN_, lastActivityAt: ask.since}),
-      session("demo-5", "결제 오류 조사", {
-        pid: 41005, status: docs.on ? "working" : "idle", statusSince: docs.since, cwd: "/work/데모/결제-서비스",
+        tool: notes.on ? call(notes.since + 4 * S, "Edit", "notes/next.md") : call(notes.since, "AskUserQuestion", null),
+        lastPrompt: "Write the notes for the next release.",
+        lastReply: notes.on ? "I am adding what changed for the shops." : "Should the notes name the removed settings?",
+        cpuPct: notes.on ? wave(3, 5, 30) : 0, memBytes: 0.4 * GB, startedAt: now - 5 * H, lastActivityAt: notes.since}),
+      session("demo-5", "double-payments", {
+        pid: 41005, status: payments.on ? "working" : "idle", statusSince: payments.since, cwd: "/work/shop/payments",
         contextTokens: 187000, outputTokens60m: 15870,
-        tool: docs.on ? {name: "WebFetch", summary: "https://example.com/docs/payments", startedAt: docs.since + 5 * S} : null,
-        lastPrompt: "어제부터 결제가 가끔 두 번 처리됩니다. 원인을 찾아 주세요.",
-        lastReply: "재시도 요청에 같은 키가 붙지 않습니다. 로그에서 세 건을 확인했습니다.",
-        cpuPct: docs.on ? 21 : 1, memBytes: 0.7 * GB, startedAt: now - 26 * H, lastActivityAt: docs.since}),
-      session("demo-6", "مراجعة الترجمة", {
+        tool: payments.on ? call(payments.since + 5 * S, "WebFetch", "https://example.com/docs/payments") : null,
+        lastPrompt: "Some orders are paid twice since yesterday. Please find out why.",
+        lastReply: payments.on ? "I am comparing the log with the rules for a second try." : "A retry did not send the same key. The log has three such orders.",
+        cpuPct: payments.on ? 21 : 1, memBytes: 0.7 * GB, startedAt: now - 26 * H, lastActivityAt: payments.since}),
+      session("demo-6", "translation-check", {
         pid: 41006, statusSince: now - 95 * MIN_, model: "claude-sonnet-5", cwd: "/work/site/locales/ar", contextTokens: 41000,
-        lastPrompt: "راجع ترجمة صفحة الدفع.", lastReply: "راجعت الصفحة وصححت ثلاث جمل.",
-        cpuPct: 0.4, memBytes: 0.3 * GB, startedAt: now - 5 * H, lastActivityAt: now - 95 * MIN_}),
-      session("demo-7", '<img src=x onerror="alert(1)">', {
-        pid: 41007, statusSince: now - 3 * H, cwd: "/work/<b>not-bold</b>/&amp;", contextTokens: 8200,
-        lastPrompt: "<" + "script>alert('this is only text')</" + "script>", lastReply: "[link](javascript:alert(1)) stays plain text.",
-        prs: [{repo: "example/unsafe-link", number: 1, url: "javascript:alert(1)"}],
-        cpuPct: 0, memBytes: 0.2 * GB, startedAt: now - 9 * H, lastActivityAt: now - 3 * H}),
-      session("demo-8", null, {model: null, kind: null, version: null, outputTokens60m: null}),
-      session("demo-9", "flaky-login-test", {
+        lastPrompt: "Check the Arabic text of the checkout page.", lastReply: "Three sentences were wrong. They are fixed now.",
+        cpuPct: 0.4, memBytes: 0.3 * GB, startedAt: now - 12 * H, lastActivityAt: now - 95 * MIN_}),
+      session("demo-7", "flaky-login-test", {
         status: "ended", statusSince: now - 4 * H, cwd: "/work/shop/web", contextTokens: 120400,
         lastPrompt: "Find out why the login test fails once in twenty runs.", lastReply: "Fixed: the test did not wait for the session cookie.",
         prs: [{repo: "example/web", number: 88, url: "https://github.com/example/web/pull/88"}],
         startedAt: now - 8 * H, lastActivityAt: now - 4 * H}),
-      session("demo-10", "load-test-plan", {
+      session("demo-8", "load-test-plan", {
         status: "ended", statusSince: now - 15 * H, model: "claude-opus-5-5", cwd: "/work/ops", contextTokens: 33000,
         lastPrompt: "Plan a load test for the order service.", lastReply: "The plan is in docs/load-test.md.",
         startedAt: now - 17 * H, lastActivityAt: now - 15 * H}),
-      ...(visit.on ? [session("demo-11", "quick-question", {
-        statusSince: visit.since, startedAt: visit.since, lastActivityAt: visit.since, cwd: "/work/scratch"})] : []),
+
+      codex("demo-9", "search-index", {
+        pid: 41009, status: "working", statusSince: now - (9 * MIN_ + now % (8 * MIN_)), cwd: "/work/shop/search",
+        contextTokens: 73400, outputTokens60m: 21900,
+        tool: steps(43, ["exec_command", "cargo test --workspace"], ["apply_patch", "src/numbers.rs"], ["exec_command", "rg -n normalize src"]),
+        lastPrompt: "Make the search find product numbers without the dash.", lastReply: "The index keeps both forms now. Next come the old product numbers.",
+        cpuPct: wave(6, 8, 95, 2), memBytes: 0.5 * GB, startedAt: now - 14 * H, lastActivityAt: now - now % (8 * S)}),
+      codex("demo-10", "invoice-layout", {
+        pid: 41010, status: "waiting", statusDetail: "input needed", statusSince: now - (3 * MIN_ + now % (12 * MIN_)),
+        cwd: "/work/billing/pdf", contextTokens: 31800, outputTokens60m: 6400,
+        tool: {name: "request_user_input", summary: "May I replace the old PDF library?", startedAt: now - (3 * MIN_ + now % (12 * MIN_))},
+        lastPrompt: "The total must not move to a second page on its own.", lastReply: "The old PDF library cannot keep lines together. A newer one can.",
+        cpuPct: 0, memBytes: 0.2 * GB, startedAt: now - 7 * H, lastActivityAt: now - (3 * MIN_ + now % (12 * MIN_))}),
+      codex("demo-11", "parcel-tracking", {
+        pid: 41011, status: parcels.on ? "working" : "idle", statusSince: parcels.since, model: "gpt-6-luna", cwd: "/work/shop/parcels",
+        contextTokens: 46700, outputTokens60m: 11300,
+        tool: parcels.on ? call(parcels.since + 6 * S, "exec_command", "npm run build") : null,
+        lastPrompt: "Show on the order page where the parcel is.",
+        lastReply: parcels.on ? "The last stop is on the page. I am building it once more." : "The order page shows the last stop and the day of delivery.",
+        cpuPct: parcels.on ? wave(4, 20, 70) : 0.3, memBytes: 0.3 * GB, startedAt: now - 11 * H, lastActivityAt: parcels.since}),
+      codex("demo-12", "broken-links", {
+        status: "ended", statusSince: now - 6 * H, model: "gpt-6-luna", cwd: "/work/site/help", contextTokens: 18900,
+        lastPrompt: "List the links on the help pages that no longer work.", lastReply: "Three links no longer work. They are in broken-links.txt.",
+        startedAt: now - 9 * H, lastActivityAt: now - 6 * H}),
+
+      agy("demo-13", "Product photos", {  // in the daemon of agy, which many sessions share: no process of its own
+        status: photos.on ? "working" : "idle", statusSince: photos.since, cwd: "/work/site/photos", contextTokens: 52300, outputTokens60m: 7900,
+        tool: photos.on ? call(photos.since + 5 * S, "run_command", "Cut the white borders") : null,
+        lastPrompt: "Cut the white border off the new product photos.",
+        lastReply: photos.on ? "The first 12 photos look good. I am doing the rest." : "All 48 photos are done. The originals are still there.",
+        startedAt: now - 9 * H, lastActivityAt: photos.since}),
+      agy("demo-14", "Winter banner", {
+        pid: 41014, status: "working", statusSince: now - (8 * MIN_ + now % (7 * MIN_)), model: "gemini-3.1-pro-high", cwd: "/work/site/banner",
+        contextTokens: 38600, outputTokens60m: 14200,
+        tool: steps(29, ["generate_image", "Draw the banner with snow"], ["view_file", "Look at the shop colours"], ["replace_file_content", "Put the banner on the start page"]),
+        lastPrompt: "Make a winter banner for the start page.", lastReply: "The wide banner is ready. The one for phones comes next.",
+        cpuPct: wave(8, 4, 38, 3), memBytes: 0.6 * GB, startedAt: now - 5 * H, lastActivityAt: now - now % (9 * S)}),
+      agy("demo-15", "Store map", {
+        pid: 41015, status: "waiting", statusDetail: "permission prompt", statusSince: now - (4 * MIN_ + now % (15 * MIN_)),
+        cwd: "/work/site/contact", contextTokens: 27500, outputTokens60m: 5200,
+        tool: {name: "run_command", summary: "Install the map package", startedAt: now - (4 * MIN_ + now % (15 * MIN_))},
+        lastPrompt: "Add a small map to the contact page.", lastReply: "The page is ready for the map. It needs one more package.",
+        cpuPct: 0, memBytes: 0.4 * GB, startedAt: now - 8 * H, lastActivityAt: now - (4 * MIN_ + now % (15 * MIN_))}),
+      agy("demo-16", "Size chart", {  // only a running process tells its version
+        status: "ended", statusSince: now - 9 * H, kind: "print", cwd: "/work/site/sizes", contextTokens: 14100, version: null,
+        lastPrompt: "Turn the size chart into a table.", lastReply: "The table is on the product page now.",
+        startedAt: now - 10 * H, lastActivityAt: now - 9 * H}),
+
+      ...(visit.on ? [session("demo-17", "quick-question", {  // no prompt yet, so no model
+        pid: 41017, statusSince: visit.since, model: null, cwd: "/work/scratch", cpuPct: 2, memBytes: 0.2 * GB,
+        startedAt: visit.since, lastActivityAt: visit.since})] : []),
     ];
 
     const drift = now % (6 * MIN_);  // so that the times of the subagents move on
     const agent = (id, sessionId, name, type, status, start, last, workflow = null) =>
-      ({id, sessionId, name, type, status, startedAt: start === null ? null : now - start - drift,
-        lastActivityAt: last === null ? null : now - last - (status === "running" ? 0 : drift), workflow});
+      ({id, sessionId, name, type, status, startedAt: now - start - drift,
+        lastActivityAt: now - last - (status === "running" ? 0 : drift), workflow});
     const later = cycle(80, 40, 10);
     const subagents = [
       agent("a1", "demo-1", "Check the retry path", "Explore", "running", 3 * MIN_, 4 * S),
@@ -1914,23 +2107,30 @@ globalThis.ArrakeenCore = (() => {
       agent("a1", "demo-2", "Layout one", "general-purpose", "done", 38 * MIN_, 21 * MIN_, "compare-layouts"),
       agent("a3", "demo-2", "Layout two", "general-purpose", later.on ? "running" : "done", 30 * MIN_, 2 * S, "compare-layouts"),
       agent("a4", "demo-2", "Layout three, with the address component that is shared by the shop and the account pages", "general-purpose", "running", 12 * MIN_, 9 * S, "compare-layouts"),
-      agent("a5", "demo-5", "로그 확인", "general-purpose", "stopped", 50 * MIN_, 44 * MIN_),
-      agent("a6", "demo-7", null, null, "unknown", null, 30 * MIN_),
+      agent("a5", "demo-5", "Read the log", "general-purpose", "stopped", 50 * MIN_, 44 * MIN_),
+      agent("a6", "demo-9", "old_numbers", "explorer", "done", 31 * MIN_, 24 * MIN_),
+      agent("a7", "demo-9", "search_tests", "worker", "running", 2 * MIN_, 3 * S),
+      agent("a8", "demo-14", "Banner for phones", "self", "running", MIN_, 5 * S),
     ];
 
-    const talk = [
+    const talk = [  // only sessions of Claude Code write to each other
       ["demo-1", "demo-2", "POST /orders accepts an Idempotency-Key header now. Please send one from the checkout."],
       ["demo-2", "demo-1", "Thanks. Is the key required, or can old carts go without it?"],
       ["demo-1", "demo-2", "Optional. Without a key everything works as before."],
-      ["demo-5", "demo-1", "주문 재시도에도 같은 키를 써야 합니다. 로그에 중복 주문이 세 건 있습니다."],
-      ["demo-3", "demo-4", "The export has a new column named tax_region. Please add it to the notes.\n\nThe old column stays until the next major release. Reports that read it keep working, but they show a warning at the top of the page, and the warning links to the migration guide."],
-      ["demo-7", "demo-1", '<img src=x onerror="alert(1)"> is shown as text.'],
-      [null, "demo-4", "A message from a session that is not known here."],
+      ["demo-5", "demo-1", "A retry needs the same key too. The log has three orders that were paid twice."],
+      ["demo-1", "demo-5", "Retries keep the key now. Can you try your three orders again?"],
+      ["demo-5", "demo-1", "All three are paid once now. Thanks."],
+      ["demo-5", "demo-3", "Three orders were paid twice. Please leave them out of the export until the money is back."],
+      ["demo-1", "demo-4", "Orders have a new field named tax_region. Please add it to the notes.\n\nThe old field stays until the next major release. Reports that read it keep working, but they show a warning at the top of the page, and the warning links to the migration guide."],
+      ["demo-4", "demo-1", "Do old orders get the new field as well?"],
+      ["demo-1", "demo-4", "No, only orders from this release on."],
+      ["demo-4", "demo-2", "Does the new checkout belong in the notes?"],
+      ["demo-2", "demo-4", "Not yet. The layout is still open, so please leave it out."],
     ];
     const every = 25 * S, newest = Math.floor(now / every);
     const names = Object.fromEntries(sessions.map(s => [s.id, s.name]));
     const messages = [];
-    for (let n = newest - 17; n <= newest; n++) {
+    for (let n = newest - talk.length + 1; n <= newest; n++) {
       const [from, to, text] = talk[n % talk.length];
       messages.push({id: `msg-${n}`, at: n * every, from, to, fromName: names[from] ?? null, toName: names[to] ?? null, text});
     }
@@ -1940,9 +2140,9 @@ globalThis.ArrakeenCore = (() => {
     sessions.forEach((s, i) => {
       if (s.startedAt === null) return;
       const bars = [], tools = [], running = s.status === "working" || s.status === "waiting";
-      const [every, shift, length] = {"demo-4": [105, 25, 60], "demo-5": [120, 0, 70]}[s.id] ?? [];  // as in cycle() above
+      const [every, shift, length] = turns[s.id] ?? [];
       const recent = every ? now - 50 * MIN_ : now;
-      const until = Math.min(recent, running ? s.statusSince - 12 * MIN_ : s.lastActivityAt);
+      const once = s.kind === "print", until = once ? 0 : Math.min(recent, running ? s.statusSince - 12 * MIN_ : s.lastActivityAt);
       const period = (35 + 13 * i % 40) * MIN_;
       for (let n = Math.ceil(s.startedAt / period); ; n++) {
         const start = (n + 0.3 * hash(`start ${i} ${n}`)) * period, took = (0.08 + 0.55 * hash(`length ${i} ${n}`)) * period;
@@ -1950,6 +2150,10 @@ globalThis.ArrakeenCore = (() => {
         bars.push([start, start + took]);
         if (took > 5 * MIN_) tools.push({name: ["Bash", "Agent", "WebFetch"][n % 3], start: start + 0.2 * took, end: start + 0.55 * took});
       }
+      if (once) bars.push([s.startedAt, s.lastActivityAt]);
+      // Subagents often go on for a while after the turn that started them.
+      const own = subagents.filter(a => a.sessionId === s.id);
+      const agents = own.length ? bars.filter((_, n) => n % 3 === 0).map(([start, end]) => [end - 2 * MIN_, end + 0.25 * period]) : [];
       if (every) {
         for (let n = Math.ceil(recent / S / every); (n * every + shift + length) * S <= now; n++) {
           bars.push([(n * every + shift) * S, (n * every + shift + length) * S]);
@@ -1959,9 +2163,7 @@ globalThis.ArrakeenCore = (() => {
       if (s.status === "working") bars.push([s.statusSince, now]);
       else if (running && !every) bars.push([s.statusSince - 9 * MIN_, s.statusSince]);
       if (running && s.tool && now - s.tool.startedAt >= 30 * S) tools.push({name: s.tool.name, start: s.tool.startedAt, end: now});
-      // Subagents often go on for a while after the turn that started them.
-      const agents = i % 2 ? [] : bars.slice(0, -1).filter((_, n) => n % 3 === 0).map(([start, end]) => [end - 2 * MIN_, end + 0.25 * period]);
-      const open = subagents.filter(a => a.sessionId === s.id && a.status === "running").map(a => a.startedAt);
+      const open = own.filter(a => a.status === "running").map(a => a.startedAt);
       if (open.length) agents.push([Math.min(...open), now]);
       activity[s.id] = {bars, tools, agents: agents.filter(([, end]) => end <= now)};
     });
@@ -1969,6 +2171,7 @@ globalThis.ArrakeenCore = (() => {
     const cpu = wave(9, 18, 46);
     return {
       v: 1, generatedAt: now, claudeVersions: ["2.1.358"],
+      versions: {claude: ["2.1.358"], codex: ["0.180.0"], agy: ["1.6.4"]},
       machine: {cpuPct: cpu, cores: 16, load: [wave(9, 2.4, 6.1), 3.8, 3.2],
                 mem: {total: 64 * GB, used: wave(40, 22, 25) * GB, available: 38 * GB},
                 swap: {total: 8 * GB, used: 0.4 * GB},
@@ -1978,12 +2181,13 @@ globalThis.ArrakeenCore = (() => {
     };
   }
 
-  return {DASH, STATUSES, STATUS_WORDS, SHORTCUTS, DEFAULT_SIZES, retryDelay, splitEvents, connectionView,
+  return {DASH, STATUSES, STATUS_WORDS, PROGRAMS, programOf, programsIn, parsePrograms, activePrograms, toggleProgram,
+          onlyPrograms, versionLines, SHORTCUTS, DEFAULT_SIZES, retryDelay, splitEvents, connectionView,
           modelLabel, filterSessions, sortSessions, neighbour, agentKey, duration, shortAge, since, clock,
           tokens, bytes, percent, share, shortenLeft, safeUrl, shortcut, parseSizes, fitSizes, sizeLimits,
-          movedSizes, middle, FORCES, DEFAULT_FORCES, parseForces, repulsion, nodeRadius, graphLinks, createGraph,
+          movedSizes, middle, FORCES, DEFAULT_FORCES, parseForces, repulsion, nodeRadius, badgePlace, graphLinks, createGraph,
           syncGraph, heatAll, isWarm, isFading, floatGraph, trailAgents, restAgents, isTrailing, stepFades, stepGraph, settleGraph, dragNode, pinNode, freeNode,
-          zoomAt, toWorld, fitView, revealView, hitNode, linkCurve, shortenRight, lineName, placeLabels, graphScene, graphSummary,
+          zoomAt, toWorld, fitView, panelShape, revealView, hitNode, linkCurve, shortenRight, lineName, placeLabels, graphScene, graphSummary,
           DAY, MIN_SPAN, timeAt, xOfTime, viewAtNow, panTime, zoomTime, followClock, wheelUnit, wheelMove, TIMELINE_KEYS, timelineKey, nowLabel,
           dayText, timeTicks, timelineLanes, timeRuns, coveredTime, hitRun, laneAt, laneHeight, nameColumn, periodText, readoutPlace,
           timelineSummary, clamp, noticeView, listNotices, seenMark, unseenNotices, markSeen, parseSeen, heldBack, snoozeChoices,
@@ -2014,6 +2218,7 @@ const state = {
   conn: {phase: "connecting", failures: 0, collectedAt: null, problem: null, retryAt: 0, openedAt: 0, hasData: false},
   query: "",
   statuses: new Set(),   // status filter; empty shows all
+  programs: [],          // chosen for the whole page, see start(); core.activePrograms counts
   visible: [],           // ids in the list, in order
   cursorId: null,        // row that j/k move
   selectedId: null,
@@ -2129,6 +2334,40 @@ function setMark(node, status) {
   node.replaceChildren(...MARKS[status].map(([name, d]) => svg("path", {class: name, d})));
 }
 const newMark = () => svg("svg", {class: "mark", viewBox: "0 0 16 16", "aria-hidden": "true"});
+
+// Only these two functions know how the mark of a program looks: its logo.
+/** In the page. Its name is read aloud, and shows under the pointer. */
+function setProgram(node, program, size = 13, ink = "var(--soft)") {
+  if (node.dataset.program === program) return;
+  const {name, from, to, logo} = core.PROGRAMS[program], title = svg("title", {});
+  title.textContent = name;
+  node.dataset.program = program;
+  node.style.color = ink;
+  for (const [key, value] of Object.entries({width: size, height: size, viewBox: `${from} ${from} ${to - from} ${to - from}`, "aria-label": name})) node.setAttribute(key, value);
+  node.replaceChildren(title, svg("path", {d: logo, fill: "currentColor", "fill-rule": "evenodd"}));
+}
+const newProgram = () => svg("svg", {class: "program", role: "img"});
+
+/** On the graph, around x, y. r: its radius in px. */
+function drawProgram(program, x, y, r, ink) {
+  for (const [radius, fill] of [[r + 1.5, color.base], [r, color.crust]]) {  // a gap keeps it apart from the node
+    pen.beginPath();
+    pen.arc(x, y, radius, 0, 2 * Math.PI);
+    pen.fillStyle = fill;
+    pen.fill();
+  }
+  pen.lineWidth = 1;
+  pen.strokeStyle = color.handle;
+  pen.stroke();
+  const {from, to} = core.PROGRAMS[program], size = 1.45 * r / (to - from);
+  pen.save();
+  pen.translate(x, y);
+  pen.scale(size, size);
+  pen.translate(-(from + to) / 2, -(from + to) / 2);
+  pen.fillStyle = ink;
+  pen.fill(logoPaths[program], "evenodd");
+  pen.restore();
+}
 
 function setFolder(node, path) {
   setAttr(node, "title", path);
@@ -2248,6 +2487,16 @@ document.documentElement.addEventListener("pointerleave", () => rollRow(null));
 const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const sessionById = id => state.snapshot?.sessions.find(session => session.id === id);
 
+let chosen = {};
+/** The snapshot with the chosen programs only: for the graph, the timeline and the messages. */
+function chosenSnapshot() {
+  const {snapshot, programs} = state;
+  if (chosen.from !== snapshot || chosen.programs !== programs) {
+    chosen = {from: snapshot, programs, snapshot: snapshot && core.onlyPrograms(snapshot, core.activePrograms(snapshot.sessions, programs))};
+  }
+  return chosen.snapshot;
+}
+
 // ---------- top bar ----------
 
 function renderTitle() {
@@ -2344,15 +2593,51 @@ for (const status of core.STATUSES) {
   $("filters").append(button);
 }
 
+function choosePrograms(programs) {
+  state.programs = programs;
+  if (!isDemo()) saved.set("arrakeen.programs", JSON.stringify(programs));
+  $("list-scroll").scrollTop = 0;
+  render();
+  if (!graph.automatic && liveNodes().some(isInView)) return;  // the view of the user stays while it shows something
+  graph.automatic = true;
+  graph.goal = fittedView();
+  graphChanged();
+}
+
+function renderPrograms(all, active, counts) {
+  const present = core.programsIn(all);
+  setHidden($("programs"), present.length < 2);
+  syncList($("programs"), present, program => program, program => {
+    const button = make("button", "filter"), mark = newProgram();
+    button.type = "button";
+    button.number = make("b");
+    setProgram(mark, program);
+    mark.setAttribute("aria-hidden", "true");  // the name is beside it
+    button.append(mark, core.PROGRAMS[program].label, button.number);
+    button.addEventListener("click", () => choosePrograms(core.toggleProgram(state.snapshot.sessions, state.programs, program)));
+    return button;
+  }, (button, program) => {
+    setText(button.number, String(counts[program]));
+    setAttr(button, "aria-pressed", active.includes(program));
+  });
+}
+$("elsewhere").addEventListener("click", () => {
+  clearFilters();  // the search and the status can hide them too
+  $("programs").firstElementChild?.focus();  // this button is gone now
+});
+
 function renderList(now) {
-  const all = state.snapshot?.sessions ?? [];
-  const {counts, visible: sorted} = core.filterSessions(all, state.query, state.statuses);
+  const all = state.snapshot?.sessions ?? [], active = core.activePrograms(all, state.programs);
+  const {counts, programCounts, elsewhere, visible: sorted} = core.filterSessions(all, state.query, state.statuses, active);
   const visible = keepPointed($("rows"), sorted, session => session.id);
   for (const button of $("filters").children) {
     setText(button.number, state.snapshot ? String(counts[button.status]) : DASH);
     setAttr(button, "aria-pressed", state.statuses.has(button.status));
   }
-  const filtered = Boolean(state.query.trim() || state.statuses.size);
+  renderPrograms(all, active, programCounts);
+  setHidden($("elsewhere"), !elsewhere);
+  setText($("elsewhere"), `${elsewhere} waiting not shown`);
+  const filtered = Boolean(state.query.trim() || state.statuses.size || active.length);
   setText($("count"), !state.snapshot ? "" : filtered ? `${visible.length} of ${count(all.length, "session")}`
     : count(all.length, "session"));
 
@@ -2376,7 +2661,7 @@ function renderList(now) {
 
   setHidden($("list-empty"), visible.length > 0);
   setText($("list-empty").firstElementChild, !state.snapshot ? "No data yet."
-    : filtered ? "No session matches." : "No sessions in the last 24 hours. Start Claude Code in a terminal and it appears here.");
+    : filtered ? "No session matches." : "No sessions in the last 24 hours. Start Claude Code, Codex or agy in a terminal and it appears here.");
   setHidden($("clear-filters"), !(state.snapshot && filtered));
 }
 
@@ -2403,16 +2688,18 @@ function newRow(session) {
   row.word = make("span", "word");
   row.doing = make("span", "soft");
   sub.append(row.word, " ", row.doing);
+  row.program = newProgram();
   row.model = make("div", "side one-line");
   row.folder = make("div", "folder");
   row.folder.dir = "ltr";
-  row.append(row.mark, row.name, row.age, sub, row.folder, row.model);
+  row.append(row.mark, row.name, row.age, row.program, sub, row.folder, row.model);
   return row;
 }
 
 function updateRow(row, session, now) {
   setAttr(row, "class", `row is-${session.status}`);
   setMark(row.mark, session.status);
+  setProgram(row.program, core.programOf(session));
   setText(row.name, session.name ?? DASH);
   setAttr(row.name, "title", session.name);
   setText(row.age, core.shortAge(session.statusSince, now));
@@ -2434,12 +2721,33 @@ function focusRow(id) {
   row.scrollIntoView({block: "nearest"});
 }
 
+/** Scroll the list, not the page, until the row is visible. */
+function showInList(id) {
+  const row = $("rows").rowsByKey?.get(id)?.getBoundingClientRect(), box = $("list-scroll").getBoundingClientRect();
+  if (row) $("list-scroll").scrollTop += Math.min(0, row.top - box.top) || Math.max(0, row.bottom - box.bottom);
+}
+
+const isOneColumn = () => getComputedStyle(document.body).overflowY === "auto";  // a small screen, where the page scrolls
+
+/** Select by name. In one column the details are further down, so the page goes there. */
+function openDetails(id) {
+  select(id);
+  if (isOneColumn()) $("details").scrollIntoView({behavior: motionAllowed() ? "smooth" : "auto"});
+}
+
+/** Select in a picture, which stays where it is. In one column the details above it can grow. */
+function selectHere(id, picture) {
+  const top = picture.getBoundingClientRect().top;
+  select(id);
+  scrollBy(0, picture.getBoundingClientRect().top - top);
+}
+
 function select(id) {
   state.selectedId = id;
   if (id !== null) state.cursorId = id;
   $("detail-scroll").scrollTop = 0;
   render();
-  $("rows").rowsByKey?.get(id)?.scrollIntoView({block: "nearest"});
+  showInList(id);
   showInGraph(id);
   showLane(id);
 }
@@ -2447,7 +2755,7 @@ function select(id) {
 function clearFilters() {
   state.query = $("search").value = "";
   state.statuses.clear();
-  render();
+  choosePrograms([]);
 }
 
 $("search").addEventListener("input", event => {
@@ -2463,7 +2771,7 @@ $("search").addEventListener("keydown", event => {
 $("clear-filters").addEventListener("click", () => { clearFilters(); $("search").focus(); });
 $("rows").addEventListener("click", event => {
   const row = event.target.closest(".row");
-  if (row && getSelection().isCollapsed) select(row.sessionId);  // not after marking text
+  if (row && getSelection().isCollapsed) openDetails(row.sessionId);  // not after marking text
 });
 $("rows").addEventListener("focusin", event => {
   const row = event.target.closest(".row");
@@ -2554,6 +2862,7 @@ darkSystem.addEventListener("change", changeTheme);
 const NAME_FONT = `600 11px ${rootStyle.fontFamily}`, SMALL_FONT = `10.5px ${rootStyle.fontFamily}`;
 const markPaths = Object.fromEntries(Object.entries(MARKS).map(([status, parts]) =>
   [status, parts.map(([kind, d]) => [kind, new Path2D(d)])]));
+const logoPaths = Object.fromEntries(Object.entries(core.PROGRAMS).map(([program, {logo}]) => [program, new Path2D(logo)]));
 
 const graph = {
   sim: core.createGraph(),
@@ -2597,10 +2906,12 @@ document.fonts.addEventListener("loadingdone", () => {  // texts were measured i
 const graphMayMove = () => motionAllowed() && !document.body.classList.contains("stale");
 
 function renderGraph() {
-  const {snapshot} = state;
+  const snapshot = chosenSnapshot();
   if (snapshot !== graph.snapshot) {
+    if (!graph.sim.nodes.size) graph.sim.shape = shapeOfPanel();
     const {sim} = graph, first = !sim.nodes.size;
-    const added = core.syncGraph(sim, snapshot ?? {sessions: [], subagents: [], messages: []});
+    const hidden = (state.snapshot?.sessions ?? []).filter(session => !snapshot.sessions.includes(session)).map(session => session.id);
+    const added = core.syncGraph(sim, snapshot ?? {sessions: [], subagents: [], messages: []}, new Set(hidden));
     graph.snapshot = snapshot;
     if (first) {  // the first picture is a finished one
       core.settleGraph(sim, state.forces);
@@ -2615,6 +2926,8 @@ function renderGraph() {
   }
   graphChanged();
 }
+
+const shapeOfPanel = () => core.panelShape($("graph-area").clientWidth, $("graph-area").clientHeight);
 
 /** What the picture depends on besides the nodes and the view. */
 const graphLook = () => JSON.stringify([state.selectedId, pointedKey(), graphMayMove(), devicePixelRatio]);
@@ -2679,11 +2992,12 @@ function glide() {
 
 const liveNodes = () => [...graph.sim.nodes.values()].filter(node => !node.leaving);
 const fittedView = () => core.fitView(liveNodes(), graph.width, graph.height);
-const allInView = () => liveNodes().every(node => core.revealView(graph.view, node, graph.width, graph.height, 24) === graph.view);
+const isInView = node => core.revealView(graph.view, node, graph.width, graph.height, 24) === graph.view;
+const allInView = () => liveNodes().every(isInView);
 
 function showInGraph(id) {
   const node = graph.sim.nodes.get(id);
-  if (!node || !graph.width) return;
+  if (!node || node.leaving || !graph.width) return;
   const view = core.revealView(graph.goal ?? graph.view, node, graph.width, graph.height);
   if (view === (graph.goal ?? graph.view)) return;
   graph.goal = view;
@@ -2824,7 +3138,7 @@ function drawLinks(circles, near) {
     pen.lineTo(end.x + 6 * ux - 3.2 * uy, end.y + 6 * uy + 3.2 * ux);
     pen.lineTo(end.x + 6 * ux + 3.2 * uy, end.y + 6 * uy - 3.2 * ux);
     pen.fill();
-    const still = ({x, y, swayX, swayY, r}) => ({x: x - swayX, y: y - swayY, r});
+    const still = ({x, y, swayX, swayY, r, badge}) => ({x: x - swayX, y: y - swayY, r, badge});
     counts.push({text: String(link.count), chosen, at, atRest: core.linkCurve(still(a), still(b)).at, show: link.count > 1 || chosen || !many, late: many && link.count === 1, long: Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r > 40});
   }
   if (!graph.scene.counts) {  // numbers only where they touch nothing
@@ -2899,6 +3213,8 @@ function drawNode(node, circle, selected) {
     if (kind === "wave") pen.translate(-8 * graph.phase, 0);
   }
   pen.restore();
+  const {badge} = circle;
+  if (badge) drawProgram(node.program, x + badge.dx, y + badge.dy, badge.r, node.status === "ended" ? color.handle : ink);
 }
 
 function drawLabel(label, node, selected, circle) {
@@ -2932,10 +3248,11 @@ function renderGraphNote(key) {
   const node = graph.sim.nodes.get(key), {sim} = graph;
   let text = "";
   if (node) {
-    const word = node.agent === null ? core.STATUS_WORDS[node.status] : `Subagent, ${node.status}`;
+    const word = node.agent === null ? `${core.STATUS_WORDS[node.status]}, ${core.PROGRAMS[node.program].name}` : `Subagent, ${node.status}`;
     text = `${node.name ?? DASH}: ${word}${node.pinned ? ". Stays here until you double-click it" : ""}`;
   } else if (sim.sessions.length) {
-    text = `${count(sim.sessions.length, "session")}, ${count(sim.agents.length, "subagent")}`;
+    const all = state.snapshot?.sessions.length ?? 0, part = sim.sessions.length < all ? `${sim.sessions.length} of ` : "";
+    text = `${part}${count(all, "session")}, ${count(sim.agents.length, "subagent")}`;
   } else {
     text = state.snapshot ? "No sessions in the last 24 hours" : "No data yet";
   }
@@ -2945,6 +3262,13 @@ function renderGraphNote(key) {
 // ----- pointer -----
 
 let pointer = null;  // while a button is down: {id, x, y, node, moved, dx, dy}
+let tapped;          // the session under a press that did not move, until its click
+
+/** Not before the click: when the page changes earlier, the click of a finger meets something else. */
+function selectTapped(event) {
+  if (tapped !== undefined) selectHere(tapped, event.currentTarget);
+  tapped = undefined;
+}
 
 function nodeAt(event) {
   const {x, y} = core.toWorld(graph.view, event.offsetX, event.offsetY);
@@ -2994,8 +3318,9 @@ canvas.addEventListener("pointerup", event => {
   if (event.pointerId !== pointer?.id) return;
   const {node, moved} = pointer;
   pointer.pin = event.shiftKey;
-  if (!moved) select(node?.session ?? null);
+  tapped = moved ? undefined : node?.session ?? null;
 });
+canvas.addEventListener("click", selectTapped);
 canvas.addEventListener("lostpointercapture", () => {
   if (!pointer) return;
   const {node, moved, pin} = pointer;
@@ -3013,7 +3338,7 @@ canvas.addEventListener("dblclick", event => {
 });
 canvas.addEventListener("wheel", event => {
   // On a small screen the page scrolls; there the wheel zooms only with Ctrl, like a pinch.
-  if (!event.ctrlKey && getComputedStyle(document.body).overflowY === "auto") return;
+  if (!event.ctrlKey && isOneColumn()) return;
   event.preventDefault();
   const amount = core.clamp(event.deltaY * core.wheelUnit(event, 400), -240, 240) * (event.ctrlKey ? 0.01 : 0.0015);
   graph.view = core.zoomAt(graph.view, event.offsetX, event.offsetY, Math.exp(-amount));
@@ -3036,6 +3361,11 @@ new ResizeObserver(() => {
   Object.assign(graph, {width, height, goal: null});
   if (graph.automatic) graph.places.clear();  // another zoom: names find their best places again
   if (!width || !height) return void (graph.width = 0);
+  if (graph.automatic && Math.abs(Math.log(shapeOfPanel() / graph.sim.shape)) > 0.2 && !graph.sim.sessions.some(node => node.pinned)) {  // for example a phone that was turned
+    graph.sim = core.createGraph();
+    graph.snapshot = null;
+    return renderGraph();
+  }
   graph.view = graph.automatic || first ? fittedView() : {...view, x: view.x + dx, y: view.y + dy};
   graphChanged();
 }).observe($("graph-area"));
@@ -3052,9 +3382,9 @@ const FACTS = [  // label, value(session, now), wide; those from "Started" on co
   ["Memory", s => core.bytes(s.memBytes)],
   ["Last activity", (s, now) => s.lastActivityAt === null ? DASH : `${core.since(s.lastActivityAt, now)} ago`],
   ["Started", (s, now) => core.clock(s.startedAt, now)],
-  ["Runs in", s => ({interactive: "Terminal", bg: "Background"})[s.kind] ?? s.kind ?? DASH],
+  ["Runs in", s => ({interactive: "Terminal", bg: "Background", exec: "One-off command", print: "One-off command"})[s.kind] ?? s.kind ?? DASH],
   ["Process id", s => s.pid === null ? DASH : String(s.pid)],
-  ["Claude Code", s => s.version ?? DASH],
+  ["Program", s => `${core.PROGRAMS[core.programOf(s)].label} ${s.version ?? DASH}`],
   ["Session id", s => s.id, true],
 ];
 const facts = {};
@@ -3072,6 +3402,12 @@ const toolLine = make("div", "one-line"), toolSummary = make("code", "one-line")
 toolSummary.style.display = "block";
 facts["Running tool"].append(toolLine, toolSummary);
 $("d-state").prepend(newMark());
+$("d-title").prepend(newProgram());
+$("d-reveal").addEventListener("click", () => {
+  choosePrograms([]);
+  select(state.selectedId);
+  $("detail-scroll").focus({preventScroll: true});  // this button is gone now
+});
 
 function renderDetails(now) {
   const session = sessionById(state.selectedId);
@@ -3085,6 +3421,7 @@ function renderDetails(now) {
   }
   const word = core.STATUS_WORDS[session.status];
   setText($("d-name"), session.name ?? DASH);
+  setProgram($("d-title").querySelector(".program"), core.programOf(session), 14, "var(--ink)");
   setAttr($("d-state"), "class", `state-line is-${session.status}`);
   setMark($("d-state").querySelector(".mark"), session.status);
   setText($("d-state").querySelector(".word"), word);
@@ -3098,6 +3435,8 @@ function renderDetails(now) {
   setFolder(facts.Folder, session.cwd);
   for (const [label, value] of FACTS) if (value) setText(facts[label], value(session, now));
   setAttr(facts.Model, "title", session.model);
+  setAttr(facts.Program, "title", `${core.PROGRAMS[core.programOf(session)].name} ${session.version ?? DASH}`);
+  setHidden($("d-hidden"), chosenSnapshot().sessions.includes(session));
   setText($("d-prompt"), session.lastPrompt ?? DASH);
   setText($("d-reply"), session.lastReply ?? DASH);
 
@@ -3169,7 +3508,7 @@ function setPerson(button, id, name) {
 }
 document.addEventListener("click", event => {
   const person = event.target.closest(".link");
-  if (person?.sessionId) select(person.sessionId);
+  if (person?.sessionId) openDetails(person.sessionId);
 });
 
 // ---------- timeline ----------
@@ -3214,7 +3553,7 @@ function stepTimeline(now, jump = false) {
 }
 
 function renderTimeline(now) {
-  const {snapshot} = state, any = Boolean(snapshot?.sessions.length);
+  const snapshot = chosenSnapshot(), any = Boolean(snapshot?.sessions.length);
   if (!snapshot) timeline.clock = timeline.view = null;
   if (snapshot !== timeline.snapshot) {
     timeline.snapshot = snapshot;
@@ -3237,13 +3576,15 @@ function renderTimeline(now) {
   syncList($("time-lanes"), timeline.lanes, lane => lane.session.id, () => {
     const row = make("div");
     row.mark = newMark();
+    row.program = newProgram();
     row.name = make("span", "name one-line");
     row.name.dir = "auto";
-    row.append(row.mark, row.name);
+    row.append(row.mark, row.program, row.name);
     return row;
   }, (row, {session}) => {
     row.sessionId = session.id;
     setMark(row.mark, session.status);
+    setProgram(row.program, core.programOf(session), 12);
     setText(row.name, session.name ?? DASH);
     setAttr(row, "title", session.name);
   });
@@ -3395,7 +3736,7 @@ function goToNow() {
 $("time-now").addEventListener("click", goToNow);
 $("time-lanes").addEventListener("click", event => {
   const row = event.target.closest(".lane");
-  if (row) select(row.sessionId);
+  if (row) selectHere(row.sessionId, timeCanvas);
 });
 timeScroll.addEventListener("scroll", showTimeline);
 
@@ -3412,7 +3753,7 @@ $("time-area").addEventListener("keydown", event => {
 timeCanvas.addEventListener("wheel", event => {
   const {view, width, clock} = timeline, move = core.wheelMove(event, width, timeline.wheel);
   // On a small screen the page scrolls; there the wheel zooms only with Ctrl, as in the graph.
-  if (move.kind === "zoom" && !event.ctrlKey && getComputedStyle(document.body).overflowY === "auto") return;
+  if (move.kind === "zoom" && !event.ctrlKey && isOneColumn()) return;
   event.preventDefault();
   timeline.wheel = {kind: move.kind, at: event.timeStamp};
   if (grip) return;
@@ -3445,10 +3786,9 @@ timeCanvas.addEventListener("pointermove", event => {
   setTimeView(core.panTime(grip.view, -dx, timeline.width, timeline.clock, 8));
 });
 timeCanvas.addEventListener("pointerup", event => {
-  if (event.pointerId !== grip?.id || grip.moved) return;
-  const lane = pointedLane();
-  if (lane) select(lane.session.id);
+  if (event.pointerId === grip?.id) tapped = grip.moved ? undefined : pointedLane()?.session.id;
 });
+timeCanvas.addEventListener("click", selectTapped);
 timeCanvas.addEventListener("lostpointercapture", event => {
   grip = null;
   timeCanvas.classList.remove("moving");
@@ -3484,12 +3824,13 @@ $("message-scroll").addEventListener("pointerleave", () => {
 });
 
 function renderMessages(now) {
-  const all = state.snapshot?.messages ?? [];
+  const all = chosenSnapshot()?.messages ?? [], total = state.snapshot?.messages.length ?? 0;
   const shown = all.slice(-MAX_MESSAGES).reverse();
   setText($("message-count"), all.length > shown.length ? `Newest ${shown.length} of ${all.length}`
-    : all.length ? `${all.length} in the last 24 hours` : "");
+    : total ? `${all.length < total ? `${all.length} of ` : ""}${total} in the last 24 hours` : "");
   setHidden($("message-empty"), all.length > 0);
-  setText($("message-empty"), state.snapshot ? "No session wrote to another one in the last 24 hours." : "No data yet.");
+  setText($("message-empty"), !state.snapshot ? "No data yet." : total ? "None from or to the chosen programs."
+    : "No session wrote to another one in the last 24 hours.");
   keepMessagePlace(() => syncList($("message-rows"), shown, message => message.id, message => {
     const item = make("li"), body = make("div"), who = make("div", "who");
     item.when = make("time");
@@ -3565,7 +3906,8 @@ function renderSettings() {
   const machine = machineItems(state.snapshot?.machine ?? NO_MACHINE).all;
   syncList($("machine-more"), machine.map((text, i) => ({text, i})), item => item.i, item => line(item.text),
            (node, item) => setText(node, item.text));
-  setText($("versions"), state.snapshot?.claudeVersions.join(", ") || DASH);
+  const versions = state.snapshot ? core.versionLines(state.snapshot) : [];
+  syncList($("versions"), versions.length ? versions : [DASH], text => text, line, () => {});
   const warnings = state.snapshot?.warnings ?? [];
   syncList($("warnings"), warnings.length ? warnings : ["None"], text => text, line, () => {});
 }
@@ -4035,7 +4377,8 @@ let accessKey = null;  // the token
 // The token arrives in the fragment, which browsers never send to a server.
 function takeToken() {
   const token = new URLSearchParams(location.hash.slice(1)).get("token");
-  accessKey = token || accessKey || tab.get("token");
+  accessKey = token || accessKey || tab.get("token")
+    || ("open" in document.documentElement.dataset ? "open" : null);  // set by serve --no-token
   if (!token) return;
   tab.set("token", token);
   history.replaceState(null, "", location.pathname + location.search);
@@ -4132,6 +4475,7 @@ function start() {
   const wasDemo = state.conn.phase === "demo";
   stream?.abort();
   stream = null;
+  state.programs = isDemo() ? [] : core.parsePrograms(saved.get("arrakeen.programs"));  // the demo has its own choice
   if (!state.notices || isDemo() || wasDemo) state.notices = newNotices(isDemo() ? core.demoNotices(Date.now()) : null);
   if (isDemo()) {
     setSnapshot(core.demoSnapshot(Date.now()));  // and no request at all

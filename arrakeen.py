@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Arrakeen: a read-only view of the Claude Code sessions on this machine."""
+"""Arrakeen: a read-only view of the Claude Code, Codex and Antigravity sessions on this machine."""
 
 import argparse
 import errno
 import json
 import os
+import re
 import sys
 import time
 
@@ -16,8 +17,16 @@ from arrakeen_app.collector import Collector
 from arrakeen_app.server import Hub, Server
 
 
+def new_collector(args):
+    return Collector(args.claude_dir, codex_dir=args.codex_dir, agy_dir=args.agy_dir)
+
+
+def state_folder(args):
+    return state.state_dir(args.claude_dir, others=(args.codex_dir, args.agy_dir))
+
+
 def cmd_snapshot(args):
-    collector = Collector(args.claude_dir)
+    collector = new_collector(args)
     collector.refresh()
     time.sleep(0.3)  # CPU rates need two samples
     collector.refresh()
@@ -26,12 +35,12 @@ def cmd_snapshot(args):
 
 
 def cmd_serve(args):
-    folder = state.state_dir(args.claude_dir)
+    folder = state_folder(args)
     token = state.load_token(folder)
     port_file = state.PortFile(folder)
-    hub = Hub(Collector(args.claude_dir))
+    hub = Hub(new_collector(args))
     try:
-        server = Server(args.port, token, hub)
+        server = Server(args.port, None if args.no_token else token, hub, allow_hosts=args.allow_host)
     except OSError as error:
         if error.errno == errno.EADDRINUSE:
             sys.exit(f"Port {args.port} is already in use. Choose another one: serve --port N")
@@ -39,7 +48,8 @@ def cmd_serve(args):
     port_file.write(server.port)
     hub.start()
     print(f"Arrakeen is running on 127.0.0.1:{server.port}. Stop it with Ctrl+C.\n"
-          "For the address to open, run: python3 arrakeen.py url", flush=True)
+          + ("Everyone who can reach it can read it: it asks for no token." if args.no_token
+             else "For the address to open, run: python3 arrakeen.py url"), flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -51,11 +61,11 @@ def cmd_serve(args):
 
 
 def cmd_url(args):
-    folder = state.state_dir(args.claude_dir)
+    folder = state_folder(args)
     port = state.running_port(folder)
     if port is None:  # without it another program could sit on the port and get the token
         sys.exit("The server is not running. Start it with: python3 arrakeen.py serve")
-    print(f"http://127.0.0.1:{port}/#token={state.load_token(folder)}")
+    print(f"http://{args.host or f'127.0.0.1:{port}'}/#token={state.load_token(folder)}")
 
 
 def port_number(text):
@@ -65,20 +75,37 @@ def port_number(text):
     return port
 
 
+def host_name(text):
+    if not re.fullmatch(r"[a-z0-9.-]+(:[0-9]{1,5})?", text.lower()):
+        raise ValueError
+    return text.lower()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--claude-dir", help="default: $CLAUDE_CONFIG_DIR or ~/.claude",
                         default=os.environ.get("CLAUDE_CONFIG_DIR")
                         or os.path.expanduser("~/.claude"))
+    parser.add_argument("--codex-dir", help="default: $CODEX_HOME or ~/.codex",
+                        default=os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"))
+    parser.add_argument("--agy-dir", help="default: ~/.gemini/antigravity-cli",
+                        default=os.path.expanduser("~/.gemini/antigravity-cli"))
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("snapshot", help="print the data once as JSON").set_defaults(
         run=cmd_snapshot)
     serve = commands.add_parser("serve", help="run the dashboard on 127.0.0.1")
     serve.add_argument("--port", type=port_number, default=state.DEFAULT_PORT,
                        help="default: %(default)s; 0 picks a free one")
+    serve.add_argument("--allow-host", type=host_name, action="append", default=[],
+                       metavar="NAME:PORT",
+                       help="also answer to this name, for a proxy such as tailscale serve")
+    serve.add_argument("--no-token", action="store_true",
+                       help="ask for no token: everyone who can reach the server can read it")
     serve.set_defaults(run=cmd_serve)
-    commands.add_parser("url", help="print the address to open, with the access token"
-                        ).set_defaults(run=cmd_url)
+    url = commands.add_parser("url", help="print the address to open, with the access token")
+    url.add_argument("--host", type=host_name, metavar="NAME:PORT",
+                     help="for another device: the name given to serve --allow-host")
+    url.set_defaults(run=cmd_url)
     args = parser.parse_args()
     try:
         args.run(args)

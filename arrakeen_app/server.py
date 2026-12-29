@@ -164,7 +164,7 @@ class Server(ThreadingHTTPServer):
     request_queue_size = 32
 
     def __init__(self, port, token, hub, heartbeat=5.0, request_timeout=10.0,
-                 max_connections=64, store=None):
+                 max_connections=64, store=None, allow_hosts=()):
         self.max_connections = max_connections
         self._deadlines = {}  # open connection -> when its request must have arrived
         self._lock = threading.Lock()
@@ -176,7 +176,7 @@ class Server(ThreadingHTTPServer):
         self.request_timeout = request_timeout
         super().__init__(("127.0.0.1", port), Handler)
         self.port = self.server_address[1]
-        self.hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
+        self.hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}", *allow_hosts}
         self.origins = {f"http://{host}" for host in self.hosts}
 
     def server_bind(self):
@@ -272,6 +272,8 @@ class Handler(BaseHTTPRequestHandler):
                 return 403
             if self.command == "POST" and any(site != "same-origin" for site in sites):
                 return 403
+            if self.server.token is None:  # serve --no-token
+                return None
             given = self.headers.get_all("Authorization", [])
             expected = f"Bearer {self.server.token}".encode()
             if len(given) != 1 or not hmac.compare_digest(given[0].encode(), expected):
@@ -319,6 +321,8 @@ class Handler(BaseHTTPRequestHandler):
     def get_index(self):
         nonce = secrets.token_urlsafe(16)
         page = INDEX.read_text(encoding="utf-8").replace("__NONCE__", nonce)
+        if self.server.token is None:
+            page = page.replace('<html lang="en">', '<html lang="en" data-open>', 1)
         self.answer(200, "text/html; charset=utf-8", page.encode(),
                     {"Content-Security-Policy": CSP.format(nonce)})
 

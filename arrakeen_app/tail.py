@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import stat
 
 CHUNK = 1 << 20
 MAX_LINE = 64 << 20  # a longer line is dropped and counted as corrupt
@@ -34,6 +35,8 @@ class Tail:
     def read(self, on_row, on_restart=lambda: None):
         """Read what was appended. Returns False when nothing changed. Raises OSError."""
         st = os.stat(self.path)
+        if not stat.S_ISREG(st.st_mode):  # opening a pipe would hang
+            raise OSError("not a regular file")
         if (st.st_dev, st.st_ino) == self.id and st.st_size == self.offset:
             return False
         with open(self.path, "rb", buffering=0) as f:

@@ -61,12 +61,15 @@ const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.
 const touches = (label, node) => Math.hypot(Math.max(label.left, Math.min(node.x, label.right)) - node.x,
   Math.max(label.top, Math.min(node.y, label.bottom)) - node.y) < node.r;
 
-function auditScene(scene, width, height) {
+const covers = (label, node) => node.badge && touches({...label, left: label.left + 1, right: label.right - 1, top: label.top + 3},  // the letters in the box
+  {x: node.x + node.badge.dx, y: node.y + node.badge.dy, r: node.badge.r});
+
+function auditScene(scene, width, height, marks = true) {
   const labels = [...scene.labels.values()];
   let overlaps = 0;
   labels.forEach((label, i) => {
     overlaps += labels.slice(0, i).filter(other => !apart(label, other)).length;
-    overlaps += scene.nodes.filter(node => touches(label, node)).length;
+    overlaps += scene.nodes.filter(node => touches(label, node) || (marks && covers(label, node))).length;
     assert.ok(label.left >= 0 && label.top >= 0 && label.right <= width && label.bottom <= height, "label outside");
     assert.ok(label.right - label.left >= measure(label.name), "label narrower than its text");
   });
@@ -260,6 +263,55 @@ test("single sessions come and go with a show, a new set of data does not", () =
   assert.deepEqual(shown(), []);
 });
 
+test("another choice of programs fades without a show, and hidden sessions come back to their places", () => {
+  const all = synthetic(20, {linked: true, agents: 20}), {graph} = settled(all), ids = all.sessions.map(s => s.id);
+  const choose = count => {  // the first ones stay
+    core.syncGraph(graph, {...all, sessions: all.sessions.slice(0, count)}, new Set(ids.slice(count)));
+    assert.ok([...graph.nodes.values()].every(node => !node.show));
+    for (let i = 0; i < 25; i++) core.stepFades(graph);
+    assert.equal(graph.sessions.length, count);
+  };
+  core.pinNode(graph.nodes.get("s9"));
+  const everything = () => [...graph.nodes.values()].map(({key, x, y, pinned, slot}) => [key, x, y, pinned, slot]).sort();
+  const before = everything();
+  choose(5);
+  assert.equal(graph.nodes.size, 5 + graph.agents.length);
+  choose(3);  // a new snapshot or another choice, while others are hidden
+  choose(20);
+  assert.deepEqual(everything(), before);
+  assert.equal(core.isWarm(graph), false);
+  assert.equal(graph.parked.size, 0);
+
+  choose(5);
+  const {x, y} = graph.parked.get("s9"), place = graph.parked.get("s12");
+  Object.assign(graph.nodes.get("s2"), {x: place.x, y: place.y});  // dragged into the place of a hidden one
+  choose(20);
+  core.settleGraph(graph, FORCES);
+  assert.deepEqual([graph.nodes.get("s9").x, graph.nodes.get("s9").y], [x, y], "a pinned one stays");
+  assert.equal(audit(graph, 750, 600).collisions, 0);
+
+  choose(5);
+  all.sessions.splice(12, 1);  // it ends while it is hidden
+  ids.splice(12, 1);
+  choose(5);
+  assert.ok(!graph.parked.has("s12"));
+  all.sessions.push({id: "late", name: "late", status: "idle"});
+  ids.push("late");
+  choose(5);
+  choose(20);  // also without a show: it is new only here
+});
+
+test("the mark of a program touches its node and leaves its sign and its name free, at every zoom", () => {
+  for (let r = 3.5; r < 80; r += 0.5) {
+    const {dx, dy, r: size} = core.badgePlace(r), away = Math.hypot(dx, dy);
+    assert.ok(away < r + size && away - size > 0.4 * r, `radius ${r}`);
+    assert.ok(dx + size < r + 4.5, `radius ${r}`);  // with its line; the letters of a name beside the node start at r + 5 or later
+    const node = {key: "a", x: 300, y: 300, r, reach: r, name: "orders", word: "Idle", rank: 1, badge: core.badgePlace(r)};
+    const {labels} = core.placeLabels([node], 600, 600, measure);
+    assert.ok(!covers(labels.get("a"), node), `radius ${r}`);
+  }
+});
+
 test("a pinned node stays until it is freed", () => {
   const {graph} = settled(synthetic(35)), node = graph.nodes.get("s3");
   core.dragNode(graph, node, 400, 300);
@@ -358,6 +410,23 @@ test("links count per direction and leave out unknown sessions", () => {
   assert.ok(there.at(0.5).y * back.at(0.5).y < 0, "both directions can be seen");
 });
 
+test("an arrow ends before the mark of the program", () => {
+  let near = 0;
+  for (const r of [4, 11, 20, 60]) {
+    for (let angle = 0; angle < 2 * Math.PI; angle += 0.05) {
+      const badge = core.badgePlace(r), a = {x: 500 * Math.cos(angle), y: 500 * Math.sin(angle), r}, b = {x: 0, y: 0, r, badge};
+      const {end: {x, y, ux, uy}} = core.linkCurve(a, b), plain = core.linkCurve(a, {...b, badge: null}).end;
+      for (const [along, aside] of [[-2, 0], [6, 3.2], [6, -3.2]]) {  // the corners of its head
+        const away = Math.hypot(x + along * ux - aside * uy - badge.dx, y + along * uy + aside * ux - badge.dy);
+        assert.ok(away > badge.r + 0.5, `radius ${r}, angle ${angle}`);
+      }
+      assert.ok(Math.hypot(x, y) >= r + 4 - 1e-9 && Math.hypot(x, y) < Math.hypot(badge.dx, badge.dy) + badge.r + 5);
+      if (Math.hypot(x - plain.x, y - plain.y) > 1e-9) near++;
+    }
+  }
+  assert.ok(near > 20 && near < 200, `${near} of 504 arrows are shorter`);
+});
+
 test("labels hold still when asked again, and while nodes move a little", () => {
   const {graph} = settled(synthetic(100, {linked: true, agents: 200})), memory = new Map();
   const view = core.fitView([...graph.nodes.values()], 750, 600);
@@ -390,7 +459,7 @@ test("hover and selection reveal hidden names; a look leaves the others in place
       const label = now.labels.get(key), node = now.nodes.find(node => node.key === key);
       gaps.push(Math.hypot(Math.max(label.left - node.x, node.x - label.right, 0),
         Math.max(label.top - node.y, node.y - label.bottom, 0)) - node.r);
-      assert.equal(auditScene(now, 750, 600), 0);
+      assert.equal(auditScene(now, 750, 600, false), 0);  // without free space it may cover the mark of a program
     }
   }
   gaps.sort((a, b) => a - b);  // a name that lands far away gets a line to its node
@@ -418,6 +487,41 @@ test("hovering or selecting moves no caption that is shown", () => {
       }
     }
   }
+});
+
+test("the layout takes the shape of the panel, and each name stands nearest to its own session", () => {
+  const NOW = Date.UTC(2026, 11, 29, 14), ratio = [];
+  for (const [width, height] of [[844, 228], [750, 587], [590, 407], [410, 387], [390, 475]]) {
+    let cut = 0;
+    for (let i = 0; i < 20; i++) {
+      const graph = core.createGraph(), snapshot = core.demoSnapshot(NOW + i * 37000);
+      graph.shape = core.panelShape(width, height);
+      core.syncGraph(graph, snapshot);
+      core.settleGraph(graph, FORCES);
+      core.stepFades(graph, true);
+      const view = core.fitView([...graph.nodes.values()], width, height);
+      const {nodes, labels} = core.graphScene(graph, view, width, height, text => 0.85 * measure(text));
+      const gap = (label, node) => Math.hypot(Math.max(label.left - node.x, node.x - label.right, 0), Math.max(label.top - node.y, node.y - label.bottom, 0)) - node.r;
+      for (const node of nodes) {
+        const label = labels.get(node.key);
+        if (!label) { assert.ok(node.extra, `${node.name} has no name at ${width}x${height}`); continue; }
+        if (!node.extra && label.name !== node.name) cut++;
+        for (const other of nodes) if (!other.extra && other.session !== node.session) assert.ok(gap(label, node) <= gap(label, other) + 1e-6, `${node.name} at ${other.name}`);
+        for (const [key, name] of node.extra ? labels : []) {  // the line under a name is for its state
+          if (graph.nodes.get(key).agent === null && key !== node.session) assert.ok(apart(label, {...name, bottom: name.top + 29}), `${node.name} under ${name.name}`);
+        }
+        if (node.badge && label.align === "left" && label.left > node.x + node.r) assert.ok(label.left - node.x >= node.badge.dx + node.badge.r + 3 - 1e-6, "room beside the mark");
+      }
+      if (!i) {
+        const all = axis => graph.sessions.map(node => node[axis]), size = values => Math.max(...values) - Math.min(...values);
+        ratio.push(size(all("x")) / size(all("y")));
+      }
+    }
+    assert.ok(cut / 20 < 4, `${cut / 20} names cut at ${width}x${height}`);
+  }
+  assert.ok(ratio[0] > 1.8 * ratio[1] && ratio.at(-1) < 0.8 * ratio[1], ratio.join());
+  assert.equal(core.panelShape(750, 587), 1);
+  assert.equal(core.panelShape(0, 0), 1);  // not laid out yet
 });
 
 test("where only one name fits, the waiting session has it, also when the other was there first", () => {
@@ -451,6 +555,17 @@ test("hit test finds the closest node, also a little beside it", () => {
   assert.equal(core.hitNode(nodes, 0, 30, 1), null);
 });
 
+test("the mark of the program belongs to its session, at every zoom", () => {
+  const session = {key: "a", agent: null, x: 0, y: 0, r: 15}, other = {key: "b", agent: "x", x: 26, y: 26, r: 6};
+  for (const k of [0.3, 0.9, 1.2, 1.9, 4]) {
+    const {dx, dy, r} = core.badgePlace(session.r * k), edge = share => (dx + r * share * Math.SQRT1_2) / k;
+    assert.equal(core.hitNode([session], edge(0.95), edge(0.95), k)?.key, "a", `zoom ${k}`);
+    assert.equal(dx, dy);
+  }
+  assert.equal(core.hitNode([session], 40, 40, 1), null);
+  assert.equal(core.hitNode([session, other], 24, 24, 1).key, "b");
+});
+
 test("100 sessions with 200 subagents stay cheap", () => {
   const {graph} = settled(synthetic(100, {linked: true, agents: 200}));
   core.heatAll(graph, 1);
@@ -466,7 +581,8 @@ test("100 sessions with 200 subagents stay cheap", () => {
 });
 
 test("the graph in words", () => {
-  assert.match(core.graphSummary(core.demoSnapshot(Date.now())), /^1[01] sessions: .*waiting.*7 subagents.*Most messages: /);
+  assert.match(core.graphSummary(core.demoSnapshot(Date.now())), /^1[67] sessions: .*waiting.*\. [89] Claude Code, 4 Codex, 4 Antigravity\. 9 subagents.*Most messages: /);
+  assert.doesNotMatch(core.graphSummary({sessions: [{id: "a", name: "a", status: "idle"}], subagents: [], messages: []}), /Claude/);
   assert.match(core.graphSummary({sessions: [], subagents: [], messages: []}), /No sessions/);
 });
 

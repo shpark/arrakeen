@@ -111,6 +111,93 @@ test("status filters, with counts that ignore them", () => {
   assert.deepEqual(find("shop", "ended").counts, {waiting: 0, working: 1, idle: 1, ended: 0});
 });
 
+const MIXED = [
+  session("a", "idle", {name: "code", cwd: "/work/code"}),  // from a server that knows only Claude Code
+  session("b", "working", {program: "claude", model: "claude-opus-5-6"}),
+  session("c", "waiting", {program: "codex", statusSince: 3}),
+  session("d", "ended", {program: "codex"}),
+  session("e", "waiting", {program: "agy", statusSince: 2}),
+];
+const choose = (programs, query = "", ...statuses) => core.filterSessions(MIXED, query, new Set(statuses), programs);
+
+test("the program of a session: a missing or strange one is Claude Code", () => {
+  assert.equal(core.programOf({program: "codex"}), "codex");
+  for (const program of [undefined, null, "", "toString", "other"]) assert.equal(core.programOf({program}), "claude");
+  assert.deepEqual(core.programsIn(MIXED), ["claude", "codex", "agy"]);
+  assert.deepEqual(core.programsIn([]), []);
+  const {name, logo} = Object.fromEntries(["name", "logo"].map(key => [key, Object.values(core.PROGRAMS).map(p => p[key])]));
+  assert.equal(new Set(name).size, 3);
+  assert.equal(new Set(logo).size, 3);
+});
+
+test("search finds a program by its whole name only", () => {
+  assert.deepEqual(ids(choose([], "codex").visible), ["c", "d"]);
+  assert.deepEqual(ids(choose([], "Codex waiting").visible), ["c"]);
+  assert.deepEqual(ids(choose([], "agy").visible), ["e"]);
+  assert.deepEqual(ids(choose([], "antigravity").visible), ["e"]);
+  assert.deepEqual(ids(choose([], "claude").visible), ["b", "a"]);
+  assert.deepEqual(ids(choose([], " Claude  Code ").visible), ["b", "a"]);
+  assert.deepEqual(ids(choose([], "working claude code").visible), ["b"]);
+  assert.deepEqual(ids(choose([], "claude codex").visible), []);
+  assert.deepEqual(ids(choose([], "code").visible), ["a"]);  // the folder, not all sessions of Codex or Claude Code
+});
+
+test("program filter: both kinds of counts say what a filter would show", () => {
+  const all = choose([]);
+  assert.equal(all.visible.length, 5);
+  assert.deepEqual(all.programCounts, {claude: 2, codex: 2, agy: 1});
+  const {visible, counts, programCounts} = choose(["codex"], "", "waiting");
+  assert.deepEqual(ids(visible), ["c"]);
+  assert.deepEqual(counts, {waiting: 1, working: 0, idle: 0, ended: 1});
+  assert.deepEqual(programCounts, {claude: 0, codex: 1, agy: 1});
+});
+
+test("waiting sessions of hidden programs are counted, whatever the search and the status filter say", () => {
+  assert.equal(choose([]).elsewhere, 0);
+  assert.equal(choose(["claude"]).elsewhere, 2);
+  assert.equal(choose(["codex"]).elsewhere, 1);
+  assert.equal(choose(["codex", "agy"]).elsewhere, 0);
+  assert.equal(choose(["claude"], "nothing", "ended").elsewhere, 2);
+});
+
+test("the saved choice of programs", () => {
+  assert.deepEqual(core.parsePrograms('["agy","codex","other","agy"]'), ["codex", "agy"]);
+  for (const text of [null, "", "{", "null", '"codex"', "{}", "3", "[null]"]) assert.deepEqual(core.parsePrograms(text), []);
+});
+
+test("a choice never empties the page, and all programs are the same as none chosen", () => {
+  const claude = MIXED.slice(0, 2), two = MIXED.slice(0, 4);
+  assert.deepEqual(core.activePrograms(MIXED, ["codex"]), ["codex"]);
+  assert.deepEqual(core.activePrograms(claude, ["codex"]), []);
+  assert.deepEqual(core.activePrograms(claude, ["claude"]), []);  // no buttons then, so also no filter
+  assert.deepEqual(core.activePrograms(two, ["codex", "agy"]), ["codex"]);
+  assert.deepEqual(core.activePrograms([], ["codex"]), []);
+  assert.deepEqual(core.toggleProgram(MIXED, [], "codex"), ["codex"]);
+  assert.deepEqual(core.toggleProgram(MIXED, ["codex"], "codex"), []);
+  assert.deepEqual(core.toggleProgram(MIXED, ["codex"], "agy"), ["codex", "agy"]);
+  assert.deepEqual(core.toggleProgram(MIXED, ["codex", "agy"], "claude"), []);  // so that a new program shows up
+  assert.deepEqual(core.toggleProgram(two, ["agy"], "claude"), ["claude"]);  // what does not show is not kept
+});
+
+test("the snapshot with some programs only", () => {
+  const snapshot = {v: 1, sessions: MIXED, subagents: [{id: "x", sessionId: "a"}, {id: "y", sessionId: "c"}],
+    messages: [{id: 1, from: "a", to: "b"}, {id: 2, from: "a", to: "c"}, {id: 3, from: null, to: "c"}, {id: 4, from: null, to: null}]};
+  assert.equal(core.onlyPrograms(snapshot, []), snapshot);
+  const codex = core.onlyPrograms(snapshot, ["codex"]);
+  assert.deepEqual(ids(codex.sessions), ["c", "d"]);
+  assert.deepEqual(ids(codex.subagents), ["y"]);
+  assert.deepEqual(ids(codex.messages), [2, 3]);
+  assert.equal(codex.v, 1);
+  assert.equal(snapshot.sessions.length, 5);
+});
+
+test("versions of each program", () => {
+  const claudeVersions = ["2.1.9", "2.1.10"], versions = {claude: claudeVersions, codex: ["0.1"], agy: []};
+  assert.deepEqual(core.versionLines({sessions: MIXED, versions, claudeVersions}), ["Claude Code 2.1.9, 2.1.10", "Codex 0.1", "Antigravity –"]);
+  assert.deepEqual(core.versionLines({sessions: MIXED.slice(0, 2), claudeVersions}), ["Claude Code 2.1.9, 2.1.10"]);
+  assert.deepEqual(core.versionLines({sessions: [], versions: {}, claudeVersions: []}), []);
+});
+
 test("order: waiting first, then the latest change, then the id", () => {
   assert.deepEqual(ids(core.sortSessions(LIST)), ["b", "d", "c", "a", "e"]);
   assert.deepEqual(ids(core.sortSessions([session("y", "idle"), session("x", "idle")])), ["x", "y"]);
@@ -247,6 +334,54 @@ test("demo data follows the contract and changes", () => {
   assert.notDeepEqual(core.demoSnapshot(at + 60 * S).sessions.map(s => s.status), shot.sessions.map(s => s.status));
   assert.equal(new Set(shot.subagents.map(core.agentKey)).size, shot.subagents.length);
   assert.ok(new Set(shot.subagents.map(a => a.id)).size < shot.subagents.length);
+  assert.deepEqual(core.programsIn(shot.sessions), Object.keys(core.PROGRAMS));
+  assert.equal(core.versionLines(shot).length, 3);
+});
+
+test("the demo shows every program in every state, and soon a change", () => {
+  const programs = Object.keys(core.PROGRAMS), events = {arrival: [], departure: [], codex: [], agy: []};
+  const seen = Object.fromEntries(programs.map(program => [program, new Set()]));
+  let before = null;
+  for (let i = 0; i < 1800; i++) {
+    const {sessions} = core.demoSnapshot(NOW + i * S), states = new Map(sessions.map(s => [s.id, s.status]));
+    for (const program of programs) {
+      const own = sessions.filter(s => s.program === program).map(s => s.status);
+      for (const status of own) seen[program].add(status);
+      assert.ok(["waiting", "working", "ended"].every(status => own.includes(status)), `${program} at ${i} s`);
+    }
+    if (before) {
+      if ([...states.keys()].some(id => !before.has(id))) events.arrival.push(i);
+      if ([...before.keys()].some(id => !states.has(id))) events.departure.push(i);
+      for (const s of sessions) if (before.has(s.id) && before.get(s.id) !== s.status) events[s.program]?.push(i);
+    }
+    before = states;
+  }
+  for (const program of programs) assert.equal(seen[program].size, core.STATUSES.length, program);
+  const longest = times => Math.max(...times.map((at, n) => at - (times[n - 1] ?? 0)));
+  assert.ok(longest(events.arrival) <= 24 && longest(events.departure) <= 24);
+  assert.ok(longest([...events.codex, ...events.agy].sort((a, b) => a - b)) <= 40);
+});
+
+test("the demo tells no more than each program does", () => {
+  for (let i = 0; i < 3600; i += 7) {
+    const {sessions, subagents, messages, versions} = core.demoSnapshot(NOW + i * S);
+    const program = Object.fromEntries(sessions.map(s => [s.id, s.program]));
+    for (const s of sessions) {
+      const running = s.status !== "ended";
+      if (!running) assert.deepEqual([s.pid, s.cpuPct, s.memBytes, s.tool, s.statusDetail], [null, null, null, null, null], s.id);
+      if (s.status === "idle") assert.equal(s.tool, null, s.id);
+      if (s.pid === null) assert.deepEqual([s.cpuPct, s.memBytes], [null, null], s.id);
+      if (s.program !== "claude") assert.deepEqual(s.prs, [], s.id);
+      assert.equal(s.version, s.program === "agy" && !running ? null : versions[s.program][0], s.id);
+      if (s.tool) assert.ok(s.tool.startedAt >= s.statusSince && s.tool.startedAt <= NOW + i * S, `${s.id} tool at ${i} s`);
+    }
+    for (const {from, to} of messages) assert.deepEqual([program[from], program[to]], ["claude", "claude"]);
+    assert.equal(new Set(messages.map(m => m.text)).size, messages.length);
+    for (const a of subagents) {
+      assert.ok(a.workflow === null || program[a.sessionId] !== "codex", a.id);
+      if (a.status === "running") assert.ok(a.startedAt >= sessions.find(s => s.id === a.sessionId).statusSince, `${a.id} at ${i} s`);
+    }
+  }
 });
 
 test("the page keeps the security rules", () => {

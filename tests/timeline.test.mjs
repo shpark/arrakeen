@@ -345,6 +345,13 @@ test("a turn that starts within the current second is visible at once", () => {
   assert.ok(run.open && run.x1 === W && run.x1 - run.x0 >= 2);
 });
 
+test("a turn that began behind the border of a view that follows is visible", () => {  // the view moves on by whole pixels
+  const items = [period(980, 1000.2), {...period(1000.4, 1000.7), end: null, open: true}];
+  const runs = core.timeRuns(items, {...V, follow: true}, W, px(1000.7), true);
+  assert.deepEqual(runs.map(run => run.open), [false, true]);
+  assert.ok(runs.every(run => run.x1 > run.x0 && run.x1 <= W));
+});
+
 test("an open bar stays apart from the bar before it", () => {
   const items = [period(980, 999.6), {...period(999.8, 1000), end: null, open: true}];
   assert.deepEqual(core.timeRuns(items, V, W, NOW, true).map(run => run.open), [false, true]);
@@ -437,8 +444,17 @@ test("demo activity follows the contract, stays at its time and has open turns",
       if (s.status === "working") assert.equal(bars.at(-1)[1], now);
     }
   }
-  const later = core.demoSnapshot(NOW + 20 * S).activity["demo-7"].bars;
-  assert.ok(first.activity["demo-7"].bars.slice(1, -1).every(bar => later.some(other => other[0] === bar[0])));
+  const later = core.demoSnapshot(NOW + 20 * S).activity["demo-6"].bars;
+  assert.ok(first.activity["demo-6"].bars.slice(1, -1).every(bar => later.some(other => other[0] === bar[0])));
+});
+
+test("each demo session with a past shows it, and only those with subagents show some", () => {
+  const {sessions, subagents, activity} = core.demoSnapshot(NOW);
+  for (const s of sessions) {
+    if (NOW - s.startedAt > 10 * MIN) assert.ok(activity[s.id].bars.length, s.name);
+    if (activity[s.id].agents.length) assert.ok(subagents.some(a => a.sessionId === s.id), s.name);
+    assert.ok(activity[s.id].agents.filter(([start]) => start > NOW - 40 * MIN).length < 3, `${s.name} has no row of short ones`);
+  }
 });
 
 test("100 lanes with many bars are cheap", t => {

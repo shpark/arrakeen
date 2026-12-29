@@ -61,14 +61,16 @@ class FolderTest(StateCase):
                 self.dir()
         self.assertTrue(folder.is_dir())
 
-    def test_refuses_the_claude_folder(self):
+    def test_refuses_the_folders_of_the_programs(self):
         (self.home / "link").symlink_to(self.claude)
-        for place in (self.claude, self.claude / "a/b", self.home / "link/a",
-                      self.home / "x/../claude/a", self.home / ".claude/a"):
-            with self.subTest(place=place.name), self.assertRaisesRegex(StateError, "inside"):
-                self.dir(ARRAKEEN_STATE_DIR=str(place))
+        for place in ("claude", "claude/a/b", "link/a", "x/../claude/a", ".claude/a", ".codex/a",
+                      ".gemini/antigravity-cli/a", "codex-home/a", "other/a"):
+            with self.subTest(place=place), self.assertRaisesRegex(StateError, "inside"):
+                state_dir(self.claude, {"ARRAKEEN_STATE_DIR": str(self.home / place),
+                                        "CODEX_HOME": str(self.home / "codex-home")},
+                          others=[self.home / "other"])
         self.assertEqual(list(self.claude.iterdir()), [])
-        self.assertFalse((self.home / ".claude").exists())
+        self.assertEqual({p.name for p in self.home.iterdir()}, {"claude", "link"})
 
     def test_reports_a_folder_that_cannot_be_created(self):
         (self.home / "file").write_text("")

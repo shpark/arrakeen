@@ -174,6 +174,19 @@ class RuleTest(ServerCase):
                 with self.subTest(host=host, path=path):
                     self.assertEqual(self.get(path, host=host).status, 403)
 
+    def test_allowed_host(self):
+        name = "desk:8787"
+        self.assertEqual(self.get("/", host=[name]).status, 403)
+        self.serve(allow_hosts=[name])
+        self.assertEqual(self.server.server_address[0], "127.0.0.1")
+        for host in (name, f"127.0.0.1:{self.port}"):
+            self.assertEqual(self.get("/api/snapshot", host=[host]).status, 200)
+        for host in ("desk", "desk:8788", "desk:8787.evil.example", "evil.example:8787"):
+            self.assertEqual(self.get("/", host=[host]).status, 403)
+        self.assertEqual(self.get("/api/snapshot", host=[name], auth=None).status, 401)
+        self.assertEqual(self.get("/", host=[name], extra=[f"Origin: http://{name}"]).status, 200)
+        self.assertEqual(self.get("/", host=[name], extra=["Origin: http://evil.example"]).status, 403)
+
     def test_malformed_header_lines_hide_nothing(self):
         for line in ("junk", "Host : evil.example", ": x"):
             for hidden in ("Host: evil.example", "Origin: null"):
@@ -216,6 +229,15 @@ class RuleTest(ServerCase):
         self.assertEqual(self.get("/api/snapshot", method="POST", auth=None).status, 401)
         self.assertEqual(self.get("/api/unknown").status, 404)
         self.assertEqual(self.get("/api/snapshot").status, 200)
+
+    def test_no_token(self):
+        self.assertNotIn(b"data-open>", self.get("/").body)
+        self.server.token = None  # serve --no-token
+        self.assertIn(b'<html lang="en" data-open>', self.get("/").body)
+        self.assertEqual(self.get("/api/snapshot", auth=None).status, 200)
+        self.assertEqual(self.get("/api/snapshot", auth=None, host=["evil.example"]).status, 403)
+        for extra in (["Origin: http://evil.example"], ["Sec-Fetch-Site: cross-site"]):
+            self.assertEqual(self.get("/api/snapshot", auth=None, extra=extra).status, 403)
 
     def test_token_in_the_query_is_ignored(self):
         for name in ("token", "access_token", "authorization"):
@@ -658,6 +680,8 @@ class CommandTest(CollectorCase):
     def test_there_is_no_host_option(self):
         self.assertEqual(self.run_once("serve", "--host", "0.0.0.0")[0], 2)
         self.assertEqual(self.run_once("serve", "--port", "70000")[0], 2)
+        for name in ("*", "", "a b", "http://desk", "desk:8787/", "user@desk"):
+            self.assertEqual(self.run_once("serve", "--allow-host", name)[0], 2)
 
 
 if __name__ == "__main__":

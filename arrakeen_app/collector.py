@@ -7,20 +7,13 @@ import stat
 import threading
 import time
 from collections import Counter, deque
-from datetime import datetime
-from functools import lru_cache
 from pathlib import Path
 
+from .agy import AgyReader
+from .codex import CodexReader
+from .common import (AGENT_GAP, DAY, HOUR, LONG_TOOL, MAX_JSON, LogFile, as_dict, as_list, clean,
+                     merge_spans, millis, mtime, number, safe_name, scan, shown_id, version_key)
 from .machine import Machine
-from .mask import mask
-from .tail import Tail
-
-MINUTE = 60_000
-HOUR = 60 * MINUTE
-DAY = 24 * HOUR
-LONG_TOOL = 30_000
-AGENT_GAP = 15 * 60_000  # a silent subagent may still run a tool, which takes 10 minutes at most by default
-MAX_JSON = 32 << 20
 
 MAIN_ROWS = ("assistant", "user", "attachment", "call-started", "last-prompt", "pr-link",
              "system", "custom-title", "agent-name", "ai-title")
@@ -34,59 +27,9 @@ SUMMARY_KEYS = ("description", "command", "file_path", "notebook_path", "pattern
 
 # ---------- small helpers ----------
 
-def clean(text, limit=None):
-    """Mask first, then cut: a secret cut in half would no longer be recognised."""
-    if not isinstance(text, str) or not text.strip():
-        return None
-    text = mask(text.encode("utf-8", "replace").decode()).strip()
-    if limit and len(text) > limit:
-        text = text[:limit - 1] + "…"
-    return text
-
-
-def number(value):
-    """A count, id or time as int. Rejects NaN, infinity and what JavaScript cannot hold."""
-    ok = isinstance(value, (int, float)) and not isinstance(value, bool)
-    return int(value) if ok and 0 <= value <= 2 ** 53 else None
-
-
-def millis(value):
-    try:
-        return int(datetime.fromisoformat(value).timestamp() * 1000)
-    except (TypeError, ValueError, OverflowError):
-        return None
-
-
-def as_dict(value):
-    return value if isinstance(value, dict) else {}
-
-
-def as_list(value):
-    return value if isinstance(value, list) else []
-
-
 def blocks(message, kind):
     return [b for b in as_list(as_dict(message).get("content"))
             if isinstance(b, dict) and b.get("type") == kind]
-
-
-def safe_name(value):
-    """Ids from files become parts of paths, so allow nothing that could leave the folder."""
-    return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value) else None
-
-
-def shown_id(value):
-    """An id that is safe to print: it must not itself look like a secret."""
-    return value if safe_name(value) and _unmasked(value) else None
-
-
-@lru_cache(maxsize=10_000)  # file names are checked again on every refresh
-def _unmasked(value):
-    return mask(value) == value
-
-
-def version_key(version):
-    return [int(n) for n in re.findall(r"\d+", version)]
 
 
 def tool_summary(tool_input):
@@ -97,34 +40,15 @@ def tool_summary(tool_input):
     return None
 
 
+def session_order(s):
+    return s["status"] == "ended", -(s["startedAt"] or 0), s["id"]
+
+
+def subagent_order(a):
+    return a["startedAt"] or 0, a["id"]
+
+
 # ---------- one object per file ----------
-
-class LogFile:
-    """A followed file. `clear` forgets everything learned from it."""
-    wanted = None
-
-    def __init__(self, path):
-        self.tail = Tail(path, self.wanted)
-        self.clear()
-
-    def clear(self):
-        self.bad_rows = 0
-
-    def read(self):
-        try:
-            self.tail.read(self._row, self.clear)
-        finally:
-            self.finish()
-
-    def _row(self, row):
-        try:
-            self.on_row(row)
-        except Exception:  # an unexpected shape must cost one row, not the whole file
-            self.bad_rows += 1
-
-    def finish(self):
-        pass
-
 
 class Journal(LogFile):
     """Start and result rows of one workflow run."""
@@ -393,9 +317,14 @@ class Shared:
 # ---------- the collector ----------
 
 class Collector:
-    def __init__(self, claude_dir, proc_root="/proc", now=time.time):
+    def __init__(self, claude_dir, proc_root="/proc", now=time.time, codex_dir=None, agy_dir=None):
         self.dir = Path(claude_dir)
         self.machine = Machine(proc_root)
+        self.readers = {}   # the other programs; one without a folder is not read
+        if codex_dir is not None:
+            self.readers["codex"] = CodexReader(codex_dir, self.machine, self._warn)
+        if agy_dir is not None:
+            self.readers["agy"] = AgyReader(agy_dir, self.machine, self._warn)
         self.now = now
         self.shared = Shared()
         self.mains = {}     # path -> MainTranscript
@@ -474,8 +403,11 @@ class Collector:
         try:
             names = os.listdir(self.dir / "sessions")
         except OSError as error:
-            self._warn("the sessions folder could not be read", error)
             names = []
+            # Someone who uses only another program has no Claude folder.
+            if os.path.exists(self.dir) or not any(
+                    os.path.exists(reader.home) for reader in self.readers.values()):
+                self._warn("the sessions folder could not be read", error)
         for name in names:
             if not re.fullmatch(r"\d+\.json", name):  # the folder also holds key files
                 continue
@@ -508,14 +440,14 @@ class Collector:
     def _find_files(self, now):
         """Follow transcripts of live sessions and everything changed in the last 24 h."""
         mains, agents = [], []
-        for project in self._scan(self.dir / "projects"):
-            for entry in self._scan(project.path):
+        for project in scan(self.dir / "projects", self._warn):
+            for entry in scan(project.path, self._warn):
                 if entry.name.endswith(".jsonl"):
                     session_id = shown_id(entry.name[:-6])
                     if not session_id:
                         continue
-                    mtime = self._mtime(entry)
-                    if mtime is not None and (session_id in self.live or mtime >= now - DAY):
+                    changed = mtime(entry)
+                    if changed is not None and (session_id in self.live or changed >= now - DAY):
                         mains.append((entry.path, session_id))
                 elif safe_name(entry.name) and entry.is_dir(follow_symlinks=False):
                     self._find_agents(f"{entry.path}/subagents", entry.name, None, now, agents)
@@ -531,7 +463,7 @@ class Collector:
         self.journals = {path: self.journals.get(path) or Journal(path) for path in runs}
 
     def _find_agents(self, folder, session_id, run_id, now, found):
-        for entry in self._scan(folder):
+        for entry in scan(folder, self._warn):
             if not safe_name(entry.name.removesuffix(".jsonl")):
                 continue
             if entry.is_dir(follow_symlinks=False):
@@ -539,28 +471,10 @@ class Collector:
                 self._find_agents(entry.path, session_id,
                                   entry.name if in_workflows else run_id, now, found)
             elif entry.name.startswith("agent-") and entry.name.endswith(".jsonl"):
-                mtime = self._mtime(entry)
+                changed = mtime(entry)
                 followed = session_id in self.live and entry.path in self.agents
-                if mtime is not None and (followed or mtime >= now - DAY):
+                if changed is not None and (followed or changed >= now - DAY):
                     found.append((entry.path, session_id, entry.name[6:-6], run_id))
-
-    def _scan(self, folder):
-        try:
-            with os.scandir(folder) as entries:
-                return list(entries)
-        except (FileNotFoundError, NotADirectoryError):
-            return []
-        except OSError as error:
-            self._warn("a folder could not be read", error)
-            return []
-
-    @staticmethod
-    def _mtime(entry):
-        try:
-            st = entry.stat()
-        except OSError:
-            return None
-        return st.st_mtime * 1000 if stat.S_ISREG(st.st_mode) else None
 
     def _read_files(self):
         corrupt = bad = 0
@@ -609,7 +523,7 @@ class Collector:
             except Exception as error:
                 self._warn("a session could not be shown", error)
         self._drop_copies(activity, owner, now)
-        sessions.sort(key=lambda s: (s["status"] == "ended", -(s["startedAt"] or 0), s["id"]))
+        sessions.sort(key=session_order)
 
         subagents = []
         for agent in self.agents.values():
@@ -618,21 +532,50 @@ class Collector:
                     subagents += self._subagent(agent, by_session.get(agent.session_id, []), now)
                 except Exception as error:
                     self._warn("a subagent could not be shown", error)
-        subagents.sort(key=lambda a: (a["startedAt"] or 0, a["id"]))
+        subagents.sort(key=subagent_order)
 
         running = {(a["sessionId"], a["id"]) for a in subagents if a["status"] == "running"}
         self._add_agent_periods(activity, owner, running, now)
 
-        versions = {s["version"] for s in sessions if s["version"]}
+        messages = self._messages(sessions, owner)
+
+        for program, reader in self.readers.items():
+            try:
+                sessions, subagents, activity = self._merge(
+                    program, reader.read(now), sessions, subagents, activity)
+            except Exception as error:
+                self._warn(f"{program} sessions could not be read", error)
+
+        versions = {}  # program -> its versions
+        for s in sessions:
+            if s.get("version"):
+                versions.setdefault(s["program"], set()).add(s["version"])
+        versions = {program: sorted(v, key=version_key) for program, v in versions.items()}
         return {
             "v": 1, "generatedAt": now,
-            "claudeVersions": sorted(versions, key=version_key),
+            "claudeVersions": versions.get("claude", []), "versions": versions,
             "machine": self._machine_part(),
             "sessions": sessions, "subagents": subagents,
-            "messages": self._messages(sessions, owner), "activity": activity,
+            "messages": messages, "activity": activity,
             "warnings": [text if n == 1 else f"{text}, {n} times"
                          for text, n in sorted(self._warnings.items())],
         }
+
+    def _merge(self, program, found, sessions, subagents, activity):
+        """All three, with what another program's reader found. They are not changed in place, so
+        a bad result leaves no traces."""
+        new = {}
+        for session in found["sessions"]:
+            if session["id"] in activity or session["id"] in new:
+                self._warn("an id was used by two sessions, only one is shown")
+            else:
+                new[session["id"]] = {**session, "program": program}
+        lanes = {session_id: {"bars": [], "tools": [], "agents": [],
+                              **found["activity"].get(session_id, {})} for session_id in new}
+        return (sorted([*sessions, *new.values()], key=session_order),
+                sorted([*subagents, *(a for a in found["subagents"] if a["sessionId"] in new)],
+                       key=subagent_order),
+                {**activity, **lanes})
 
     @staticmethod
     def _drop_copies(activity, owner, now):
@@ -664,12 +607,7 @@ class Collector:
                 own[-1][1] = max(own[-1][1], now)
             spans.setdefault(agent.session_id, []).extend(s for s in own if s[1] >= now - DAY)
         for session_id, lane in activity.items():
-            lane["agents"] = merged = []
-            for start, end in sorted(spans.get(session_id, [])):
-                if merged and start <= merged[-1][1]:
-                    merged[-1][1] = max(merged[-1][1], end)
-                else:
-                    merged.append([start, end])
+            lane["agents"] = merge_spans(spans.get(session_id, []))
 
     def _owner(self, by_session):
         """A function that picks the original among sessions that share a copied row."""
@@ -730,7 +668,7 @@ class Collector:
         prs = {url: pr for f in files for url, pr in f.prs.items()}
         live = live or {}
         return {
-            "id": session_id, "pid": live.get("pid"), "name": name or None,
+            "id": session_id, "program": "claude", "pid": live.get("pid"), "name": name or None,
             "kind": live.get("kind"), "status": status, "statusDetail": detail,
             "statusSince": live.get("statusSince") if live else last_at,
             "model": clean(last.model, 100) if last else None,

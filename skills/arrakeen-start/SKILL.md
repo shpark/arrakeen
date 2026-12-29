@@ -1,6 +1,6 @@
 ---
 name: arrakeen-start
-description: Start, open or stop Arrakeen, the local dashboard of the Claude Code sessions on this machine. Use when the user asks for Arrakeen or their session dashboard, or says that its page is empty.
+description: Start, open or stop Arrakeen, the local dashboard of the Claude Code, Codex and agy sessions on this machine. Use when the user asks for Arrakeen or their session dashboard, or says that its page is empty.
 ---
 
 # Open Arrakeen
